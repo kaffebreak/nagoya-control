@@ -1,0 +1,15 @@
+# リポジトリ内は LF に統一する。
+# Windows で clone した作業コピーが CRLF になると、Linux コンテナへ送られる
+# Dockerfile の行継続などが壊れることがあるため、明示的に LF を強制する。
+* text=auto eol=lf
+
+Dockerfile      text eol=lf
+*.py            text eol=lf
+*.js            text eol=lf
+*.css           text eol=lf
+*.html          text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.csv           text eol=lf
+*.md            text eol=lf
+*.txt           text eol=lf

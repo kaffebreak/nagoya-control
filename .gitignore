@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 端末ごとのローカル設定
+.claude/settings.local.json
+.env
+
+# 収集した信号スナップショット（実行環境ごとに溜まる）
+data/snapshots/*.jsonl
+# learn で更新される推定値
+data/transit_offsets.json

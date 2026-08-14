@@ -1,0 +1,26 @@
+services:
+  nagoya-control:
+    build: .
+    image: nagoya-control:latest
+    container_name: nagoya-control
+    restart: unless-stopped
+
+    # ホストの 80 番で公開する → http://10.10.10.11/nagoya-control
+    # 特定のアドレスだけに絞りたい場合は .env で BIND_ADDR=10.10.10.11 を指定する
+    # （そのアドレスがホストに存在しないと起動に失敗するので既定は全インタフェース）
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${BIND_PORT:-80}:8000"
+
+    environment:
+      TZ: Asia/Tokyo
+      APP_MOUNT_PATH: /nagoya-control
+      HARBOR_STATE_DIR: /app/state
+      # 信号切替予定表を5分ごとに保存して蓄積する（learn の学習データになる）
+      COLLECT_SNAPSHOTS: "1"
+
+    volumes:
+      # コンテナを作り直しても蓄積が消えないようにする
+      - nagoya-control-state:/app/state
+
+volumes:
+  nagoya-control-state:
