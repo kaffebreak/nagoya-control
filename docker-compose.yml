@@ -5,11 +5,8 @@ services:
     container_name: nagoya-control
     restart: unless-stopped
 
-    # ホストの 80 番で公開する → http://10.10.10.11/nagoya-control
-    # 特定のアドレスだけに絞りたい場合は .env で BIND_ADDR=10.10.10.11 を指定する
-    # （そのアドレスがホストに存在しないと起動に失敗するので既定は全インタフェース）
-    ports:
-      - "${BIND_ADDR:-0.0.0.0}:${BIND_PORT:-80}:8000"
+    networks:
+      - edge
 
     environment:
       TZ: Asia/Tokyo
@@ -24,3 +21,8 @@ services:
 
 volumes:
   nagoya-control-state:
+
+networks:
+  edge:
+    external: true
+    name: isewan-edge
