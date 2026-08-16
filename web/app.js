@@ -13,6 +13,7 @@ const PALETTE = [
 let META = null;
 let LAST = null;
 let COLORS = new Map();             // blocker key -> color
+let IVTABLE = null;                 // 管制間隔基準表（初回タブ表示時に取得して保持）
 
 const pad = (n) => String(n).padStart(2, "0");
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -31,6 +32,7 @@ async function init() {
   syncRoutes();
   $("kind").addEventListener("change", syncRoutes);
   $("form").addEventListener("submit", onSubmit);
+  wireTabs();
 
   const t = META.table;
   $("meta").textContent =
@@ -114,7 +116,12 @@ function render(data) {
   if (data.categoryNote && !data.category) warn.push(data.categoryNote);
   (data.warnings || []).forEach((w) => warn.push(w));
   $("warnings").innerHTML =
-    warn.map((w) => `<div class="warn">${escapeHtml(w)}</div>`).join("");
+    warn.map((w) => `<div class="warn">${escapeHtml(w)}</div>`).join("") +
+    // 切替予定表と読み比べる人向け。判定自体は真の管制時刻で行っている
+    ((data.displacementNotes || []).length
+      ? `<p class="note">切替予定表の表示ずれ（同時刻取得が次の5分行へ押し出されたもの）：` +
+        data.displacementNotes.map(escapeHtml).join(" ／ ") + `</p>`
+      : "");
 
   if (!data.slots || !data.slots.length) {
     $("timeline").innerHTML = `<p class="empty">判定できるスロットがありません。</p>`;
@@ -308,6 +315,125 @@ function wireHighlighting() {
     el.addEventListener("mouseenter", () => keys.forEach((k) => setHi(k, true)));
     el.addEventListener("mouseleave", () => keys.forEach((k) => setHi(k, false)));
   });
+}
+
+// ------------------------------------------------------------------ タブ切替
+function wireTabs() {
+  const tabs = [...document.querySelectorAll("#tabs .tab")];
+  tabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      tabs.forEach((b) => b.classList.toggle("active", b === btn));
+      for (const b of tabs) $(`tab-${b.dataset.tab}`).hidden = b !== btn;
+      if (btn.dataset.tab === "table") loadIntervalTable();
+    });
+  });
+}
+
+// -------------------------------------------------------------- 管制間隔基準表
+async function loadIntervalTable() {
+  if (IVTABLE) return;                       // 同梱データなので取り直さない
+  try {
+    IVTABLE = await (await fetch("api/table")).json();
+  } catch (err) {
+    $("ivTable").innerHTML =
+      `<p class="empty">基準表を取得できませんでした: ${escapeHtml(String(err))}</p>`;
+    return;
+  }
+  drawIntervalTable(IVTABLE);
+}
+
+/* セルの色分け。必要な間隔が長いほど濃くする */
+function ivClass(cell) {
+  if (cell.minutes === null) return "iv-free";
+  if (cell.minutes <= 10) return "iv-m10";
+  if (cell.minutes <= 30) return "iv-m30";
+  if (cell.minutes <= 40) return "iv-m40";
+  if (cell.minutes <= 50) return "iv-m50";
+  if (cell.minutes <= 60) return "iv-m60";
+  return "iv-m80";
+}
+
+/* group が同じ連続区間をまとめる（見出しの結合に使う） */
+function runsOfGroup(items) {
+  const runs = [];
+  items.forEach((it, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.group === it.group) last.span++;
+    else runs.push({ group: it.group, span: 1, start: i });
+  });
+  return runs;
+}
+
+function drawIntervalTable(t) {
+  $("ivFreeGap").textContent = t.freeGapMinutes;
+
+  const colRuns = runsOfGroup(t.cols);
+  let html = `<table class="iv"><thead><tr>` +
+    `<th class="iv-corner" colspan="2" rowspan="2">先船 ＼ 後船</th>` +
+    colRuns.map((r) => `<th class="iv-group" colspan="${r.span}">${escapeHtml(r.group)}</th>`)
+      .join("") + `</tr><tr>` +
+    t.cols.map((c, i) =>
+      `<th class="iv-collabel" data-c="${i}"><span>${escapeHtml(c.label)}</span></th>`)
+      .join("") + `</tr></thead><tbody>`;
+
+  const rowRuns = runsOfGroup(t.rows);
+  const groupAt = new Map(rowRuns.map((r) => [r.start, r]));
+
+  t.rows.forEach((r, ri) => {
+    const run = groupAt.get(ri);
+    html += `<tr data-r="${ri}">`;
+    if (run) {
+      html += `<th class="iv-group iv-rowgroup" rowspan="${run.span}">` +
+        `<span>${escapeHtml(run.group)}</span></th>`;
+    }
+    html += `<th class="iv-rowlabel" data-r="${ri}">${escapeHtml(r.label)}</th>`;
+    t.cells[ri].forEach((cell, ci) => {
+      const need = cell.minutes === null ? "間隔規制なし" : `${cell.minutes}分以上`;
+      const note = cell.note ? `\n※${cell.note} ${t.noteText[String(cell.note)]}` : "";
+      const tip = `先船 ${r.group}「${r.label}」\n後船 ${t.cols[ci].group}「${t.cols[ci].label}」\n${need}${note}`;
+      html += `<td class="iv-cell ${ivClass(cell)}" data-r="${ri}" data-c="${ci}" ` +
+        `title="${escapeAttr(tip)}">` +
+        `${escapeHtml(cell.minutes === null ? "free" : String(cell.minutes))}` +
+        (cell.note ? `<sup>※${cell.note}</sup>` : "") + `</td>`;
+    });
+    html += `</tr>`;
+  });
+  html += `</tbody></table>`;
+  $("ivTable").innerHTML = html;
+
+  $("ivLegend").innerHTML = [
+    ["iv-free", "規制なし"],
+    ["iv-m10", "10分"],
+    ["iv-m30", "30分"],
+    ["iv-m40", "40分"],
+    ["iv-m50", "50分"],
+    ["iv-m60", "60分"],
+    ["iv-m80", "80分"],
+  ].map(([c, label]) =>
+    `<span><i class="swatch ${c}"></i>${label}</span>`).join("");
+
+  $("ivNotes").innerHTML = Object.keys(t.noteText).sort()
+    .map((k) => `<p class="note">※${k}　${escapeHtml(t.noteText[k])}</p>`).join("");
+
+  wireIvCrosshair();
+}
+
+/* 24行×21列は目で追いにくいので、行と列を十字に光らせる */
+function wireIvCrosshair() {
+  const tbl = $("ivTable").querySelector("table.iv");
+  if (!tbl) return;
+  const clear = () => tbl.querySelectorAll(".xr, .xc")
+    .forEach((n) => n.classList.remove("xr", "xc"));
+
+  tbl.addEventListener("mouseover", (ev) => {
+    const td = ev.target.closest(".iv-cell");
+    clear();
+    if (!td) return;
+    const { r, c } = td.dataset;
+    tbl.querySelectorAll(`[data-r="${r}"]`).forEach((n) => n.classList.add("xr"));
+    tbl.querySelectorAll(`[data-c="${c}"]`).forEach((n) => n.classList.add("xc"));
+  });
+  tbl.addEventListener("mouseleave", clear);
 }
 
 // ---------------------------------------------------------------- 根拠表示

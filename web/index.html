@@ -13,6 +13,13 @@
   <h1>名古屋港 管制判定</h1>
   <p class="sub" id="meta">読み込み中…</p>
 
+  <nav class="tabs" id="tabs">
+    <button type="button" class="tab active" data-tab="judge">管制判定</button>
+    <button type="button" class="tab" data-tab="table">管制間隔表</button>
+  </nav>
+
+  <section id="tab-judge">
+
   <div class="panel">
     <h2>対象船の入力</h2>
     <form class="grid" id="form">
@@ -72,6 +79,24 @@
     <h2>選択したスロットの根拠</h2>
     <div id="detailBody"></div>
   </div>
+
+  </section>
+
+  <section id="tab-table" hidden>
+    <div class="panel">
+      <h2>管制間隔基準表</h2>
+      <p class="note">
+        縦が<strong>先船</strong>（自船より前に管制を取得している船）、
+        横が<strong>後船</strong>。交点が必要な間隔です。
+        先船・後船とのどちらの間隔も確保できて初めて取得可能になります。
+        なお前後の間隔が <strong id="ivFreeGap">80</strong> 分以上ある場合は、
+        種別に関わらず取得可能です。
+      </p>
+      <div class="legend" id="ivLegend"></div>
+      <div id="ivTable"><p class="empty">読み込み中…</p></div>
+      <div id="ivNotes"></div>
+    </div>
+  </section>
 
   <p class="disclaimer">
     本アプリは公開情報（名古屋港海上交通センター）をもとにした補助ツールです。

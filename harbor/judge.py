@@ -113,7 +113,19 @@ def judge_slot(candidate: Vessel, others: Iterable[Vessel], tbl=None) -> SlotVer
             verdict.warnings.append(cl.reason)
             return verdict
 
-    same_slot = [o for o in others if o.when == candidate.when]
+    # ※2 / ※3 の「同時に N隻可」は、間隔規制を受ける船どうしの隻数上限である。
+    # 同時刻の船を無条件に数えると、直前に「間隔規制の対象外」「フリー」と判定した
+    # 相手まで枠を食い、実際には成立する組み合わせを不可にしてしまう。
+    def _shares_limit(o: Vessel) -> bool:
+        try:
+            con, need, _, _, _, _ = _evaluate(o, candidate, tbl)
+        except ValueError:
+            return False
+        return con is not None and need > 0
+
+    same_slot = [
+        o for o in others if o.when == candidate.when and _shares_limit(o)
+    ]
 
     for o in others:
         gap = _minutes(candidate.when, o.when)

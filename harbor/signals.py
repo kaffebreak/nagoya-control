@@ -193,12 +193,21 @@ def predicted_windows(
     """入航予定から信号窓を推定する。
 
     実測 n が少ないため、窓は保守的に広めに取り、必ず estimated を立てる。
+
+    窓は after より前へはみ出させない。after までは切替予定表という実データが
+    あり、そこが F（規制なし）なら実際に規制は無い。推定窓は entry の -60分から
+    始まるので、entry が after の直後にあると実データの領域を50分以上さかのぼって
+    塗り潰し、実データが F と言っている時刻を推定で不可にしてしまう。
     """
     lead, trail = 60, 20      # ONE MODERN の実測（水路入航の -60分〜+20分）に合わせる
     out: list[Window] = []
     for v in schedule:
         entry = waterway_entry(v)
         if not (after <= entry <= until + timedelta(hours=2)):
+            continue
+        start = max(entry - timedelta(minutes=lead), after)
+        end = entry + timedelta(minutes=trail)
+        if start >= end:
             continue
         code = "I" if v.kind == ARRIVAL else "O"
         for way in v.waterways:
@@ -207,8 +216,8 @@ def predicted_windows(
                     Window(
                         station=station,
                         code=code,
-                        start=entry - timedelta(minutes=lead),
-                        end=entry + timedelta(minutes=trail),
+                        start=start,
+                        end=end,
                         vessels=[v.name],
                         estimated=True,
                         basis=(
@@ -315,9 +324,13 @@ def judge_transit(
 
         verdict.reasons.append(("○ " if ok else "× ") + detail)
         if not ok:
+            # win がある場合は開始時刻も含める。推定窓は船ごとに毎回コードが
+            # I/O 固定になるため、station:code だけだと別船の窓まで同じキーで
+            # 束ねられ、ホバー時に無関係な帯まで一斉に光ってしまう。
+            win_key = f":{win.start.isoformat()}" if win else ""
             verdict.blockers.append({
                 "kind": "signal",
-                "key": f"{station}:{code}",
+                "key": f"{station}:{code}{win_key}",
                 "label": f"{station} {label}({code})",
                 "station": station,
                 "code": code,

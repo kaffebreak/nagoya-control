@@ -30,6 +30,13 @@ _CELL = re.compile(r"^(free|\d+)(?:※(\d))?$")
 # ※1 の但し書き
 BOTH_KINJO_MINUTES = 30
 
+# 但し書きの原文（画面の凡例に出す）
+NOTE_TEXT = {
+    1: f"フリー。但し先船・後船とも金城水域の場合は{BOTH_KINJO_MINUTES}分",
+    2: "10分。但し同時刻に2隻可",
+    3: "10分。但し同時刻に2隻可（L又はK岸壁を含む場合は3隻可）",
+}
+
 
 @dataclass(frozen=True)
 class Constraint:
@@ -39,7 +46,7 @@ class Constraint:
 
     @classmethod
     def parse(cls, text: str) -> "Constraint":
-        s = text.strip().replace("※", "※")
+        s = text.strip()
         m = _CELL.match(s)
         if not m:
             raise ValueError(f"基準表のセルを解釈できません: {text!r}")

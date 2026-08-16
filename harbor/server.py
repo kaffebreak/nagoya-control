@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
                signal_rules, signals, table as table_mod)
-from .models import Vessel
+from .models import FREE_GAP_MINUTES, Vessel
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 log = logging.getLogger("harbor")
@@ -108,6 +108,30 @@ def meta() -> dict:
         "signalCodes": signal_rules.ALL_CODES,
         "signalNames": signal_rules.SIGNAL_JP,
         "stations": list(signals.STATION_WATERWAY),
+    }
+
+
+@api.get("/api/table")
+def interval_table() -> dict:
+    """管制間隔基準表そのもの。画面の「管制間隔表」タブが引く。"""
+    tbl = table_mod.load()
+    return {
+        "rows": [{"group": c.group, "label": c.label} for c in tbl.rows],
+        "cols": [{"group": c.group, "label": c.label} for c in tbl.cols],
+        "cells": [
+            [
+                {
+                    "raw": (cell := tbl.get(r, c)).raw,
+                    "minutes": cell.minutes,
+                    "note": cell.note,
+                }
+                for c in tbl.cols
+            ]
+            for r in tbl.rows
+        ],
+        "noteText": {str(k): v for k, v in table_mod.NOTE_TEXT.items()},
+        "freeGapMinutes": FREE_GAP_MINUTES,
+        "bothKinjoMinutes": table_mod.BOTH_KINJO_MINUTES,
     }
 
 
@@ -202,6 +226,10 @@ def do_judge(req: JudgeRequest) -> dict:
         "warnings": list(res.warnings),
         "slots": [],
         "mode": None,
+        # 切替予定表の「船名が次の5分行へ押し出された」ことによる表示ずれ。
+        # 判定は真の管制時刻で行っているが、元表と読み比べる人には食い違って
+        # 見えるので根拠として出す。
+        "displacementNotes": [],
     }
     if cat.unknown:
         out["warnings"].append(cat.reason)
@@ -253,7 +281,7 @@ def do_judge(req: JudgeRequest) -> dict:
     ctrl = parse.parse_control(fetch.control().text)
     out["warnings"] += ctrl.warnings
     actual = signals.windows_from_slots(ctrl.slots)
-    signals.attach_vessels(actual, ctrl.slots, sched)
+    out["displacementNotes"] = signals.attach_vessels(actual, ctrl.slots, sched)
     horizon = ctrl.horizon or datetime.now()
     windows = actual + signals.predicted_windows(sched, after=horizon, until=end)
     from_kinjo = berths.area_of(cand.berth_from or cand.berth) == berths.KINJO

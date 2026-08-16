@@ -42,6 +42,33 @@ h2 { font-size: 15px; margin: 0 0 12px; }
   margin-bottom: 18px;
 }
 
+/* ------------------------------------------------------------------- タブ */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  width: auto;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  padding: 8px 18px;
+  margin-bottom: -1px;
+  font-weight: 600;
+}
+.tab:hover { filter: none; color: var(--ink); background: var(--accent-soft); }
+.tab.active {
+  background: var(--panel);
+  color: var(--accent);
+  border-color: var(--line);
+  border-bottom: 1px solid var(--panel);
+}
+
 /* ---------------------------------------------------------------- 入力フォーム */
 form.grid {
   display: grid;
@@ -237,6 +264,100 @@ button:disabled { opacity: .55; cursor: default; }
   border-radius: 3px; margin-right: 6px; vertical-align: -1px;
   border: 1px solid rgba(0,0,0,.15);
 }
+
+/* -------------------------------------------------------------- 管制間隔基準表 */
+/* 24行 × 21列。行見出しを固定しないと右端の列で何の行か判らなくなる */
+#ivTable { overflow: auto; max-height: 78vh; border: 1px solid var(--line); border-radius: 8px; }
+
+table.iv {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+table.iv th, table.iv td {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6px;
+}
+
+table.iv thead th {
+  position: sticky;
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 600;
+  z-index: 2;
+}
+/* 2段目の top と行見出しの left は、1段目の高さ・見出し列の幅と必ず一致させる。
+   ずれるとスクロール時に固定見出しの脇からセルが覗く */
+table.iv thead tr:nth-child(1) th { top: 0; height: 28px; }
+table.iv thead tr:nth-child(2) th { top: 28px; }
+
+.iv-corner {
+  left: 0;
+  z-index: 4 !important;
+  text-align: left;
+  background: var(--panel) !important;
+  color: var(--ink) !important;
+}
+
+.iv-group { text-align: center; background: var(--accent-soft); color: var(--accent); }
+
+/* 縦書きにしないと21列が横に伸びすぎる */
+.iv-collabel { vertical-align: bottom; height: 128px; padding: 6px 2px; }
+.iv-collabel span {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.iv-rowgroup {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  vertical-align: top;
+  padding: 6px 2px;
+  width: 28px;
+  min-width: 28px;
+  max-width: 28px;
+}
+.iv-rowgroup span { writing-mode: vertical-rl; text-orientation: mixed; }
+
+.iv-rowlabel {
+  position: sticky;
+  left: 28px;
+  z-index: 3;
+  text-align: left;
+  background: var(--panel);
+  font-weight: 500;
+  border-right: 1px solid var(--line-strong);
+}
+
+.iv-cell { text-align: center; min-width: 42px; }
+.iv-cell sup { font-size: 8px; margin-left: 1px; opacity: .75; }
+
+/* 必要な間隔が長いほど濃く。free は白のまま残して「通れる」印象を保つ */
+.iv-free { background: #ffffff; color: var(--muted); }
+.iv-m10  { background: #e8f2e9; }
+.iv-m30  { background: #fdf3d8; }
+.iv-m40  { background: #fbe6c4; }
+.iv-m50  { background: #f8d7bb; }
+.iv-m60  { background: #f6c9c2; }
+.iv-m80  { background: #eda9a0; }
+
+.swatch.iv-free { background: #fff; border-color: var(--line-strong); }
+.swatch.iv-m10 { background: #e8f2e9; }
+.swatch.iv-m30 { background: #fdf3d8; }
+.swatch.iv-m40 { background: #fbe6c4; }
+.swatch.iv-m50 { background: #f8d7bb; }
+.swatch.iv-m60 { background: #f6c9c2; }
+.swatch.iv-m80 { background: #eda9a0; }
+
+/* 十字ハイライト */
+table.iv .xr, table.iv .xc { box-shadow: inset 0 0 0 99px rgba(31, 95, 168, .13); }
+table.iv th.xr, table.iv th.xc { color: var(--accent); }
 
 .disclaimer {
   font-size: 11px; color: var(--muted);
