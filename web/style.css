@@ -16,6 +16,16 @@
   --accent-soft: #e4eefb;
   --est-ink: #7a5d12;
   --est-bg: #fbeecb;
+
+  /* 文字サイズ。情報量の多い画面で文字まで小さいと身構えないと読めない。
+     全19箇所がベタ書きだったのをここに集約し、一箇所で調整できるようにする */
+  --fs-hero: 30px;    /* 見出しの時刻。画面で一番大きい */
+  --fs-h1: 22px;
+  --fs-h2: 17px;
+  --fs-body: 16px;
+  --fs-label: 13px;   /* ラベル・注記・凡例・表・縦タイムライン */
+  --fs-tl: 12px;      /* ミニバーの時刻目盛 */
+  --fs-small: 12px;   /* 管制間隔表・免責 */
 }
 
 * { box-sizing: border-box; }
@@ -25,14 +35,14 @@ body {
   padding: 24px;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.6 "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
+  font: var(--fs-body)/1.6 "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
 }
 
-h1 { font-size: 20px; margin: 0 0 4px; }
-h2 { font-size: 15px; margin: 0 0 12px; }
+h1 { font-size: var(--fs-h1); margin: 0 0 4px; }
+h2 { font-size: var(--fs-h2); margin: 0 0 12px; }
 
 .wrap { max-width: 1500px; margin: 0 auto; }
-.sub { color: var(--muted); font-size: 12px; margin: 0 0 20px; }
+.sub { color: var(--muted); font-size: var(--fs-label); margin: 0 0 20px; }
 
 .panel {
   background: var(--panel);
@@ -77,7 +87,7 @@ form.grid {
   align-items: end;
 }
 
-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+label { display: block; font-size: var(--fs-label); color: var(--muted); margin-bottom: 4px; }
 
 input, select, button {
   font: inherit;
@@ -104,20 +114,53 @@ button:hover { filter: brightness(1.08); }
 button:disabled { opacity: .55; cursor: default; }
 
 /* ------------------------------------------------------------------- 判定結果 */
+/* 「いつ取れるか」への答え。数を出して緑を探させないための見出し */
+.answer {
+  border-left: 4px solid var(--ok);
+  background: var(--ok-bg);
+  border-radius: 0 8px 8px 0;
+  padding: 12px 18px;
+  margin-bottom: 16px;
+}
+.answer.est  { border-left-color: var(--est-ink); background: var(--est-bg); }
+.answer.none { border-left-color: var(--ng); background: var(--ng-bg); }
+
+.answer-label { font-size: var(--fs-label); margin: 0; opacity: .85; }
+.answer-time {
+  font-size: var(--fs-hero);
+  line-height: 1.25;
+  margin: 2px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.answer-time strong { font-size: 1.28em; letter-spacing: .01em; }
+.answer.ok   .answer-time { color: var(--ok); }
+.answer.est  .answer-time { color: var(--est-ink); }
+.answer.none .answer-label { font-size: var(--fs-h2); font-weight: 600; color: var(--ng); }
+
+.answer-tag {
+  font-size: var(--fs-label);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 1px 10px;
+  margin-left: 10px;
+  vertical-align: middle;
+}
+.answer-sub { font-size: var(--fs-label); margin: 0; color: var(--ink); opacity: .8; }
+
 .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 
 .badge {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 3px 12px;
-  font-size: 12px;
+  font-size: var(--fs-label);
   background: var(--bg);
 }
 .badge.controlled { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .badge.subject    { background: var(--est-bg); color: var(--est-ink); border-color: transparent; }
 .badge.exempt     { background: var(--bg); color: var(--muted); }
 
-.note { font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
+.note { font-size: var(--fs-label); color: var(--muted); margin: 6px 0 10px; }
 
 .warn {
   border-left: 3px solid #d9a520;
@@ -125,116 +168,193 @@ button:disabled { opacity: .55; cursor: default; }
   color: var(--est-ink);
   padding: 8px 12px;
   border-radius: 0 6px 6px 0;
-  font-size: 12px;
+  font-size: var(--fs-label);
   margin-bottom: 10px;
 }
 
-/* ------------------------------------------------------------------ タイムライン */
-.day { margin-bottom: 26px; }
-.day-head { font-weight: 600; margin-bottom: 8px; }
+/* ------------------------------------------------------- 24時間ミニ横バー（サブ） */
+/* 24時間全体の傾向を一瞬で俯瞰するのは横並びの方が強い。
+   ただし主役は縦なので、帯レーンは持たず可否だけを塗る細い帯に徹する */
+.mini-day { margin-bottom: 10px; }
+.mini-head { font-size: var(--fs-label); color: var(--muted); margin-bottom: 3px; }
 
-.scroller { overflow-x: auto; padding-bottom: 8px; }
-
-/* 1日 = 144スロット。列を144に固定すると帯とセルが必ず揃う */
-.tl {
+.mini-tl {
   display: grid;
-  grid-template-columns: repeat(144, minmax(8px, 1fr));
-  row-gap: 4px;
-  min-width: 1160px;
-  position: relative;
+  grid-template-columns: repeat(144, 1fr);
+  row-gap: 2px;
 }
 
-.hl {
+.ms {
   grid-row: 1;
-  font-size: 10px;
+  height: 16px;
+  width: auto;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  cursor: pointer;
+  background: #e9edf2;
+}
+.ms.ok { background: var(--ok-bg); }
+.ms.ng { background: var(--ng-bg); }
+
+/* 推定は可否を保ったままハッチングを重ねる。
+   可否を潰して一色にすると「推定範囲で通れるのか」が読めなくなる */
+.ms.est.ok {
+  background: repeating-linear-gradient(45deg,
+    var(--ok-bg), var(--ok-bg) 4px, #eaf6ef 4px, #eaf6ef 8px);
+}
+.ms.est.ng {
+  background: repeating-linear-gradient(45deg,
+    var(--ng-bg), var(--ng-bg) 4px, #fce9e6 4px, #fce9e6 8px);
+}
+.ms.none { background: transparent; cursor: default; }
+.ms.hi { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 3; }
+.ms:hover { filter: brightness(.9); }
+
+.mini-h {
+  grid-row: 2;
+  font-size: var(--fs-tl);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   border-left: 1px solid var(--line);
   padding-left: 3px;
-  line-height: 1.4;
+  line-height: 1.3;
 }
 
-.cell {
-  grid-row: 2;
-  height: 30px;
-  border: none;
-  padding: 0;
+.mini-hz { grid-row: 1; border-left: 2px dashed #c2601a; pointer-events: none; z-index: 4; }
+
+/* ------------------------------------------------------------- 絞り込みチップ */
+#tlfilter { display: flex; gap: 6px; margin: 16px 0 8px; }
+
+.chipbtn {
+  width: auto;
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 4px 16px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.chipbtn:hover { filter: none; background: var(--accent-soft); color: var(--ink); }
+.chipbtn.active { background: var(--accent); border-color: transparent; color: #fff; }
+
+/* ---------------------------------------------------- 縦タイムライン（メイン） */
+/* 実際の読み方は「今から何時に取れる → その後どうなる → なんで取れない」と
+   上から順に降りていく流れなので、縦の方が人間の読み方に合う。
+   表示範囲は最大336時間=2016行になりうるため、ページごと流さず自前の枠に閉じる */
+.vscroll {
+  max-height: 70vh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.vday-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line-strong);
+  font-weight: 600;
+  padding: 8px 14px;
+}
+
+.vtl {
+  --w-time: 4.6em;
+  --w-stat: 10em;               /* 「取得不可（推定）」が折り返さない幅 */
+  /* 幅を em で持つので、文字サイズは必ずここ一箇所で決める。
+     子側で font-size を変えると同じ 4.6em が別の px になり、
+     グリッドの列と行の中身がずれる */
+  font-size: var(--fs-label);
+  display: grid;
+  grid-auto-rows: minmax(30px, auto);
+  padding: 4px 14px 10px;
+}
+
+/* 行は全列に敷いてクリック面を作り、制約の帯をレーン列に重ねる */
+.vrow {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
   cursor: pointer;
-  background: #e9edf2;
-  box-shadow: inset -1px 0 0 #fff;
+  border-bottom: 1px solid #eef1f5;
+  font-variant-numeric: tabular-nums;
 }
-.cell:nth-child(6n + 1) { box-shadow: inset -1px 0 0 #fff, inset 1px 0 0 var(--line); }
+.vrow.ok { background: #f2faf5; }
+.vrow.ng { background: #fdf5f4; }
+.vrow:hover, .vrow.hi { background: var(--accent-soft); }
+.vrow.selected { outline: 2px solid #111; outline-offset: -2px; z-index: 4; }
+.vrow.flash { animation: vflash 900ms ease-out; }
+@keyframes vflash { from { background: #ffe9a3; } }
 
-.cell.ok  { background: var(--ok-bg); }
-.cell.ng  { background: var(--ng-bg); }
-
-/* 推定は可否を保ったままハッチングを重ねる。
-   可否を潰して一色にすると「推定範囲で通れるのか」が読めなくなる */
-.cell.est.ok {
-  background: repeating-linear-gradient(45deg,
-    var(--ok-bg), var(--ok-bg) 4px, #eaf6ef 4px, #eaf6ef 8px);
+.vtime {
+  flex: 0 0 var(--w-time);
+  color: var(--muted);
 }
-.cell.est.ng {
-  background: repeating-linear-gradient(45deg,
-    var(--ng-bg), var(--ng-bg) 4px, #fce9e6 4px, #fce9e6 8px);
-}
-.cell.none { background: transparent; }
-
-.cell.hi { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 3; }
-.cell.selected { outline: 2px solid #111; outline-offset: -2px; z-index: 4; }
-.cell:hover { filter: brightness(.93); }
-
-/* 実データと推定の境界 */
-.horizon {
-  grid-row: 1 / -1;
-  border-left: 2px dashed #c2601a;
-  position: relative;
-  pointer-events: none;
-  z-index: 5;
-}
-.horizon::after {
-  content: "ここから推定";
-  position: absolute;
-  top: -2px;
-  left: 3px;
-  font-size: 10px;
-  color: #c2601a;
+.vstat {
+  flex: 0 0 var(--w-stat);
+  display: flex;
+  align-items: center;
+  gap: 7px;
   white-space: nowrap;
-  background: rgba(255,255,255,.85);
-  padding: 0 3px;
 }
+.vrow.ok .vstat { color: var(--ok); font-weight: 600; }
+.vrow.ng .vstat { color: var(--ng); }
 
-/* 影響している船・信号の帯 */
-.band {
-  height: 20px;
-  border-radius: 3px;
-  font-size: 10px;
-  line-height: 20px;
-  padding: 0 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
+.vdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.vrow.ok .vdot { background: var(--ok); }
+.vrow.ng .vdot { background: var(--ng); }
+/* 推定は半月にして、実データの枠と一目で見分ける */
+.vrow.est.ok .vdot { background: linear-gradient(90deg, var(--ok) 50%, var(--ok-bg) 50%); }
+.vrow.est.ng .vdot { background: linear-gradient(90deg, var(--ng) 50%, var(--ng-bg) 50%); }
+
+/* 影響している船・信号の帯。連続区間をまたいで1本伸ばし、名前は1回だけ書く */
+.vband {
+  border-radius: 4px;
   border: 1px solid rgba(0, 0, 0, .12);
   color: #1b1f24;
+  margin: 2px 0 2px 8px;
+  padding: 3px 8px;
+  cursor: pointer;
+  overflow: hidden;
+  z-index: 2;
 }
-.band.est { background-image: repeating-linear-gradient(45deg,
+.vband span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vband.est { background-image: repeating-linear-gradient(45deg,
     rgba(255,255,255,0), rgba(255,255,255,0) 4px,
     rgba(255,255,255,.55) 4px, rgba(255,255,255,.55) 8px); }
-.band.hi { outline: 2px solid var(--accent); outline-offset: -1px; }
+.vband.hi { outline: 2px solid var(--accent); outline-offset: -1px; }
 
-.bandlane-label {
+/* 絞り込みで消した不可枠。空白期間そのものが見えなくなるのを防ぐ */
+.vgap {
   grid-column: 1 / -1;
-  font-size: 10px;
   color: var(--muted);
-  margin-top: 2px;
+  white-space: nowrap;
+  padding: 5px 0 5px var(--w-time);
+  border-bottom: 1px solid #eef1f5;
+  background: repeating-linear-gradient(45deg,
+    transparent, transparent 5px, #f1f4f8 5px, #f1f4f8 10px);
 }
+
+/* 実データと推定の境界。縦では行と行のあいだの横罫になる */
+.vhz {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #c2601a;
+  padding: 7px 0;
+  white-space: nowrap;
+}
+.vhz::after { content: ""; flex: 1; border-top: 2px dashed #c2601a; }
 
 /* --------------------------------------------------------------------- 凡例 */
 .legend {
   display: flex; flex-wrap: wrap; gap: 6px 18px;
-  font-size: 12px; color: var(--muted);
-  border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px;
+  font-size: var(--fs-label); color: var(--muted);
+  border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px;
 }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .swatch {
@@ -249,7 +369,7 @@ button:disabled { opacity: .55; cursor: default; }
   var(--ng-bg), var(--ng-bg) 4px, #fce9e6 4px, #fce9e6 8px); }
 
 /* ------------------------------------------------------------------ 制約一覧 */
-#blockers table, #detail table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#blockers table, #detail table { width: 100%; border-collapse: collapse; font-size: var(--fs-label); }
 #blockers th, #blockers td, #detail th, #detail td {
   text-align: left; padding: 6px 8px;
   border-bottom: 1px solid var(--line); vertical-align: top;
@@ -272,7 +392,7 @@ button:disabled { opacity: .55; cursor: default; }
 table.iv {
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 11px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -306,7 +426,7 @@ table.iv thead tr:nth-child(2) th { top: 28px; }
 .iv-group { text-align: center; background: var(--accent-soft); color: var(--accent); }
 
 /* 縦書きにしないと21列が横に伸びすぎる */
-.iv-collabel { vertical-align: bottom; height: 128px; padding: 6px 2px; }
+.iv-collabel { vertical-align: bottom; height: 140px; padding: 6px 2px; }
 .iv-collabel span {
   display: inline-block;
   writing-mode: vertical-rl;
@@ -319,15 +439,15 @@ table.iv thead tr:nth-child(2) th { top: 28px; }
   z-index: 3;
   vertical-align: top;
   padding: 6px 2px;
-  width: 28px;
-  min-width: 28px;
-  max-width: 28px;
+  width: 30px;
+  min-width: 30px;
+  max-width: 30px;
 }
 .iv-rowgroup span { writing-mode: vertical-rl; text-orientation: mixed; }
 
 .iv-rowlabel {
   position: sticky;
-  left: 28px;
+  left: 30px;               /* .iv-rowgroup の幅と必ず一致させる */
   z-index: 3;
   text-align: left;
   background: var(--panel);
@@ -335,8 +455,9 @@ table.iv thead tr:nth-child(2) th { top: 28px; }
   border-right: 1px solid var(--line-strong);
 }
 
-.iv-cell { text-align: center; min-width: 42px; }
-.iv-cell sup { font-size: 8px; margin-left: 1px; opacity: .75; }
+.iv-cell { text-align: center; min-width: 46px; }
+/* 親セルより必ず小さくなるよう相対指定。トークンにすると連動が切れる */
+.iv-cell sup { font-size: .72em; margin-left: 1px; opacity: .75; }
 
 /* 必要な間隔が長いほど濃く。free は白のまま残して「通れる」印象を保つ */
 .iv-free { background: #ffffff; color: var(--muted); }
@@ -360,8 +481,8 @@ table.iv .xr, table.iv .xc { box-shadow: inset 0 0 0 99px rgba(31, 95, 168, .13)
 table.iv th.xr, table.iv th.xc { color: var(--accent); }
 
 .disclaimer {
-  font-size: 11px; color: var(--muted);
+  font-size: var(--fs-small); color: var(--muted);
   border-top: 1px solid var(--line); padding-top: 12px; margin-top: 8px;
 }
 
-.empty { color: var(--muted); font-size: 13px; }
+.empty { color: var(--muted); font-size: var(--fs-label); }

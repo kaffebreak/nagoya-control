@@ -14,6 +14,7 @@ let META = null;
 let LAST = null;
 let COLORS = new Map();             // blocker key -> color
 let IVTABLE = null;                 // 管制間隔基準表（初回タブ表示時に取得して保持）
+let TLFILTER = "all";               // 縦タイムラインの絞り込み: all | ok
 
 const pad = (n) => String(n).padStart(2, "0");
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -124,16 +125,128 @@ function render(data) {
       : "");
 
   if (!data.slots || !data.slots.length) {
+    for (const id of ["answer", "mini", "tlfilter", "legend"]) $(id).innerHTML = "";
     $("timeline").innerHTML = `<p class="empty">判定できるスロットがありません。</p>`;
-    $("legend").innerHTML = "";
     $("blockers").hidden = true;
     return;
   }
 
+  TLFILTER = "all";
+  drawAnswer(data);
+  drawMini(data);
+  drawFilter(data);
   drawTimeline(data);
   drawLegend(data);
   drawBlockerList(data);
   wireHighlighting();
+}
+
+/* スロットを暦日ごとに束ねる。lookup は スロット番号(0..143) -> スロット */
+function byDayOf(data) {
+  const byDay = new Map();
+  data.slots.forEach((s, i) => {
+    const d = new Date(s.when);
+    const k = dayKey(d);
+    if (!byDay.has(k)) byDay.set(k, { date: d, lookup: new Map() });
+    byDay.get(k).lookup.set(slotIndex(d), { ...s, date: d, index: i });
+  });
+  return [...byDay.values()];
+}
+
+/* いちばん知りたいのは「いつ取れるか」。数を出して緑を探させるのではなく、
+   時刻そのものを最初に大きく答える */
+function drawAnswer(data) {
+  const slots = data.slots;
+  const ok = slots.filter((s) => s.allowed).length;
+  const estOk = slots.filter((s) => s.allowed && s.estimated).length;
+  const sum = `この範囲 ${slots.length} 枠中 <strong>${ok}</strong> 枠が取得可` +
+    (estOk ? `（うち ${estOk} 枠は推定）` : "");
+
+  const i = slots.findIndex((s) => s.allowed);
+  if (i < 0) {
+    $("answer").innerHTML = `<div class="answer none">
+      <p class="answer-label">この表示範囲に取得できる枠はありません</p>
+      <p class="answer-sub">${sum}。表示範囲を延ばすか、条件を見直してください。</p></div>`;
+    return;
+  }
+
+  let n = i;
+  while (n < slots.length && slots[n].allowed) n++;
+  const from = new Date(slots[i].when);
+  const last = new Date(slots[n - 1].when);
+  const est = slots[i].estimated;
+  // 日をまたぐ連続だと hh:mm だけでは開始時刻と見分けが付かない
+  // （24時間ぶん全部が可なら、末尾は翌日の同時刻になる）
+  const until = dayKey(from) === dayKey(last)
+    ? hhmm(last) : `${dayLabel(last)} ${hhmm(last)}`;
+  const run = n - i > 1
+    ? `そのまま <strong>${until}</strong> まで ${n - i} 枠連続で取得可`
+    : `連続するのはこの1枠のみ`;
+
+  $("answer").innerHTML = `<div class="answer ${est ? "est" : "ok"}">
+    <p class="answer-label">次に管制を取得できるのは</p>
+    <p class="answer-time">${dayLabel(from)} <strong>${hhmm(from)}</strong>` +
+    (est ? `<span class="answer-tag">推定</span>` : "") + `</p>
+    <p class="answer-sub">${run} ／ ${sum}</p></div>`;
+}
+
+/* 24時間の俯瞰（サブ）。帯レーンは持たず可否だけを塗り、
+   クリックで縦タイムラインの該当時刻へ飛ばす役に徹する */
+function drawMini(data) {
+  const horizon = data.actualHorizon ? new Date(data.actualHorizon) : null;
+  let html = "";
+  for (const { date, lookup } of byDayOf(data)) {
+    let parts = "";
+    for (let i = 0; i < SLOTS_PER_DAY; i++) {
+      const s = lookup.get(i);
+      if (!s) { parts += `<div class="ms none" style="grid-column:${i + 1}"></div>`; continue; }
+      const cl = [s.allowed ? "ok" : "ng", s.estimated ? "est" : ""].join(" ");
+      const tip = `${hhmm(s.date)} ${s.allowed ? "可" : "不可"}` +
+        (s.estimated ? "（推定）" : "");
+      parts += `<button class="ms ${cl}" style="grid-column:${i + 1}" ` +
+        `data-i="${s.index}" ` + keysAttr(s) +
+        `title="${escapeAttr(tip)}"></button>`;
+    }
+    for (let h = 0; h < 24; h += 3) {
+      parts += `<div class="mini-h" style="grid-column:${h * 6 + 1}/span 18">${pad(h)}</div>`;
+    }
+    if (horizon && dayKey(horizon) === dayKey(date)) {
+      const col = Math.min(SLOTS_PER_DAY, slotIndex(horizon) + 1);
+      parts += `<div class="mini-hz" style="grid-column:${col + 1}"></div>`;
+    }
+    html += `<div class="mini-day"><div class="mini-head">${dayLabel(date)}</div>` +
+      `<div class="mini-tl">${parts}</div></div>`;
+  }
+  $("mini").innerHTML = html;
+  $("mini").querySelectorAll(".ms[data-i]").forEach((el) => {
+    el.addEventListener("click", () => jumpTo(Number(el.dataset.i)));
+  });
+}
+
+function drawFilter(data) {
+  $("tlfilter").innerHTML = [["all", "すべて"], ["ok", "取得可のみ"]]
+    .map(([v, t]) => `<button type="button" class="chipbtn` +
+      `${TLFILTER === v ? " active" : ""}" data-f="${v}">${t}</button>`).join("");
+  $("tlfilter").querySelectorAll(".chipbtn").forEach((el) => {
+    el.addEventListener("click", () => {
+      if (TLFILTER === el.dataset.f) return;
+      TLFILTER = el.dataset.f;
+      drawFilter(data);
+      drawTimeline(data);
+      wireHighlighting();
+    });
+  });
+}
+
+/* ミニバーから縦タイムラインの該当時刻へ飛ぶ */
+function jumpTo(index) {
+  const rows = [...$("timeline").querySelectorAll(".vrow[data-i]")];
+  if (!rows.length) return;
+  // 絞り込みで当の枠が消えていることがあるので、直後の枠へ寄せる
+  const el = rows.find((r) => Number(r.dataset.i) >= index) || rows[rows.length - 1];
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 900);
 }
 
 /* 連続する同一制約をまとめて帯にする */
@@ -166,70 +279,122 @@ function bandsFor(lookup) {
   return runs;
 }
 
+/* 帯は run 先頭の制約を持つが、run の途中で先船／後船が入れ替わることがある。
+   judge の役割は自船の時刻が相手の前か後かで決まり（judge.py の gap の符号）、
+   相手の管制時刻をまたぐ不可区間はひと続きの run になる。キーは 船名@時刻 で
+   両側とも同じなので bandsFor は1本にまとめる。基準表は非対称だから必要間隔は
+   途中で変わりうる。先頭の値だけ出すと嘘になるので run 全体から集める */
+function runFacts(lookup, r) {
+  const req = new Set(), role = new Set();
+  for (let i = r.start; i < r.end; i++) {
+    for (const b of (lookup.get(i) || {}).blockers || []) {
+      if (b.key !== r.key) continue;
+      if (b.required) req.add(b.required);
+      if (b.role) role.add(b.role);
+    }
+  }
+  return { req: [...req].sort((a, b) => a - b), role: [...role] };
+}
+
+function slotRow(s, row) {
+  const cl = [s.allowed ? "ok" : "ng", s.estimated ? "est" : ""].join(" ");
+  const label = (s.allowed ? "取得可" : "取得不可") + (s.estimated ? "（推定）" : "");
+  const tip = `${hhmm(s.date)} ${label}` +
+    (s.reasons && s.reasons.length ? `\n${s.reasons.join("\n")}` : "");
+  return `<div class="vrow ${cl}" style="grid-row:${row}" data-i="${s.index}" ` +
+    keysAttr(s) + `title="${escapeAttr(tip)}">` +
+    `<span class="vtime">${hhmm(s.date)}</span>` +
+    `<span class="vstat"><i class="vdot"></i>${label}</span></div>`;
+}
+
+/* ハイライトは data-keys を持つ要素を総なめするので、制約の無い枠には付けない。
+   336時間だと2000行を超え、可の行まで拾うと走査が無駄に倍増する */
+function keysAttr(s) {
+  const keys = (s.blockers || []).map((b) => b.key).join("|");
+  return keys ? `data-keys="${escapeAttr(keys)}" ` : "";
+}
+
+/* 絞り込みで消した不可枠。空白期間そのものが見えなくなるのを防ぐ */
+function gapRow(row, n) {
+  return `<div class="vgap" style="grid-row:${row}">` +
+    `⋯ ${n * 10}分（${n}枠）取得不可</div>`;
+}
+
+/* 実データと推定の境界。CSSのcontentではなくJSから出すので文言を変えられる */
+function hzRow(row) {
+  return `<div class="vhz" style="grid-row:${row}"><span>実データここまで</span></div>`;
+}
+
+/* 縦タイムライン（メイン）。列＝時刻/状態/制約レーン、行＝スロット。
+   「何時に取れる→その後どうなる→なんで取れない」を上から順に読み下せる */
 function drawTimeline(data) {
-  const byDay = new Map();
-  data.slots.forEach((s, i) => {
-    const d = new Date(s.when);
-    const k = dayKey(d);
-    if (!byDay.has(k)) byDay.set(k, { date: d, lookup: new Map() });
-    byDay.get(k).lookup.set(slotIndex(d), { ...s, date: d, index: i });
-  });
-
-  const total = data.slots.length;
-  const ok = data.slots.filter((s) => s.allowed).length;
-  const estOk = data.slots.filter((s) => s.allowed && s.estimated).length;
-  let html = `<p class="note">${total} スロット中 <strong>${ok}</strong> スロットが可` +
-    (estOk ? `（うち ${estOk} は推定）` : "") + `</p>`;
-
   const horizon = data.actualHorizon ? new Date(data.actualHorizon) : null;
+  const onlyOk = TLFILTER === "ok";
+  let hzDone = false;
+  let emitted = 0;
+  let html = "";
 
-  for (const { date, lookup } of byDay.values()) {
-    const runs = bandsFor(lookup);
+  for (const { date, lookup } of byDayOf(data)) {
+    // 取得可のみ表示のときは帯も出ない（帯は不可枠にしか付かない）
+    const runs = onlyOk ? [] : bandsFor(lookup);
     const lanes = runs.length ? Math.max(...runs.map((r) => r.lane)) + 1 : 0;
 
+    // スロット番号と grid の行番号は一致しない。存在しない枠を詰めるうえ、
+    // 区切り行が割り込む。先に行を確定させてから帯を載せる
+    const rowOf = new Map();
     let parts = "";
-    for (let h = 0; h < 24; h++) {
-      parts += `<div class="hl" style="grid-column:${h * 6 + 1}/span 6">${pad(h)}</div>`;
-    }
-    for (let i = 0; i < SLOTS_PER_DAY; i++) {
+    let row = 0;
+    let skipped = 0;
+
+    for (const i of [...lookup.keys()].sort((a, b) => a - b)) {
       const s = lookup.get(i);
-      if (!s) { parts += `<div class="cell none" style="grid-column:${i + 1}"></div>`; continue; }
-      const cl = [s.allowed ? "ok" : "ng", s.estimated ? "est" : ""].join(" ");
-      const keys = (s.blockers || []).map((b) => b.key).join("|");
-      const tip = `${hhmm(s.date)} ${s.allowed ? "可" : "不可"}` +
-        (s.estimated ? "（推定）" : "") +
-        (s.reasons && s.reasons.length ? `\n${s.reasons.join("\n")}` : "");
-      parts += `<button class="cell ${cl}" style="grid-column:${i + 1}" ` +
-        `data-i="${s.index}" data-keys="${escapeAttr(keys)}" ` +
-        `title="${escapeAttr(tip)}"></button>`;
+      if (onlyOk && !s.allowed) { skipped++; continue; }
+      if (skipped) { parts += gapRow(++row, skipped); skipped = 0; }
+      if (horizon && !hzDone && s.date > horizon) {
+        hzDone = true;
+        if (emitted) parts += hzRow(++row);   // 先頭に来るなら引く意味がない
+      }
+      rowOf.set(i, ++row);
+      parts += slotRow(s, row);
+      emitted++;
     }
+    if (skipped) parts += gapRow(++row, skipped);
+    if (!row) continue;
+
     for (const r of runs) {
+      const from = rowOf.get(r.start);
+      const to = rowOf.get(r.end - 1);
+      if (!from || !to) continue;
       const b = r.blocker;
       const color = COLORS.get(b.key) || "#e5e7eb";
+      // 必要間隔は基準表による判定（vessel）にしかない。信号側は label のみ
+      const f = runFacts(lookup, r);
       const label = b.kind === "vessel"
-        ? `${b.label}${b.required ? ` ${b.required}分` : ""}`
+        ? `${b.label}${f.req.length ? ` 必要間隔 ${f.req.join("〜")}分` : ""}`
         : b.label;
-      parts += `<div class="band ${b.estimated ? "est" : ""}" ` +
-        `style="grid-column:${r.start + 1}/span ${r.end - r.start};` +
-        `grid-row:${3 + r.lane};background:${color}" ` +
-        `data-key="${escapeAttr(b.key)}" title="${escapeAttr(b.detail || label)}">` +
-        `${escapeHtml(label)}</div>`;
-    }
-    // 実データと推定の境界
-    if (horizon && dayKey(horizon) === dayKey(date)) {
-      const col = Math.min(SLOTS_PER_DAY, slotIndex(horizon) + 1);
-      parts += `<div class="horizon" style="grid-column:${col + 1};` +
-        `grid-row:1/${3 + Math.max(lanes, 1)}"></div>`;
+      const tip = [
+        b.detail || label,
+        f.role.length > 1 ? `この区間で ${f.role.join("→")} が入れ替わります` : "",
+      ].filter(Boolean).join("\n");
+      parts += `<div class="vband ${b.estimated ? "est" : ""}" ` +
+        `style="grid-row:${from}/${to + 1};grid-column:${3 + r.lane};` +
+        `background:${color}" data-key="${escapeAttr(b.key)}" ` +
+        `title="${escapeAttr(tip)}">` +
+        `<span>${escapeHtml(label)}</span></div>`;
     }
 
-    html += `<div class="day">
-      <div class="day-head">${dayLabel(date)}</div>
-      <div class="scroller"><div class="tl">${parts}</div></div>
-    </div>`;
+    // 帯が無い日でも最後に伸びる列を置く。これが無いとグリッドが
+    // 時刻＋状態ぶんの幅しか持たず、行が左端に固まって見える
+    const cols = `var(--w-time) var(--w-stat) ` +
+      (lanes ? `repeat(${lanes}, minmax(90px, 1fr))` : `1fr`);
+    html += `<div class="vday-head">${dayLabel(date)}</div>` +
+      `<div class="vtl" style="grid-template-columns:${cols}">${parts}</div>`;
   }
 
-  $("timeline").innerHTML = html;
-  $("timeline").querySelectorAll(".cell[data-i]").forEach((el) => {
+  $("timeline").innerHTML = html
+    ? `<div class="vscroll">${html}</div>`
+    : `<p class="empty">取得できる枠がありません。「すべて」に戻すと理由を確認できます。</p>`;
+  $("timeline").querySelectorAll(".vrow[data-i]").forEach((el) => {
     el.addEventListener("click", () => showDetail(Number(el.dataset.i), el));
   });
 }
@@ -246,7 +411,7 @@ function drawLegend(data) {
     .join("");
   if (data.actualHorizon) {
     const h = new Date(data.actualHorizon);
-    html += `<span>破線より右（${dayLabel(h)} ${hhmm(h)} 以降）は` +
+    html += `<span>「実データここまで」より下（${dayLabel(h)} ${hhmm(h)} 以降）は` +
       `信号切替予定表の範囲外のため推定</span>`;
   }
   $("legend").innerHTML = html;
@@ -258,10 +423,19 @@ function drawBlockerList(data) {
   for (const s of data.slots) {
     if (s.allowed) continue;
     for (const b of s.blockers || []) {
-      if (!agg.has(b.key)) agg.set(b.key, { b, count: 0, first: s.when, last: s.when });
+      if (!agg.has(b.key)) {
+        agg.set(b.key, { b, count: 0, first: s.when, last: s.when,
+                         req: new Set(), role: new Set(), cell: new Set() });
+      }
       const e = agg.get(b.key);
       e.count++;
       e.last = s.when;
+      // 同じ相手でも自船の時刻が前か後かで先船／後船が入れ替わり、基準表は
+      // 非対称なので必要間隔も変わる（帯の runFacts と同じ理由）。
+      // 最初の1件だけ見ると帯の表示と食い違う
+      if (b.required) e.req.add(b.required);
+      if (b.role) e.role.add(b.role);
+      if (b.cell) e.cell.add(b.cell);
     }
   }
   if (!agg.size) {
@@ -273,11 +447,13 @@ function drawBlockerList(data) {
   const rows = [...agg.values()].sort((a, b) => b.count - a.count);
   let html = `<table><thead><tr>
       <th>制約</th><th>内容</th><th>影響区間</th><th>不可スロット</th></tr></thead><tbody>`;
-  for (const { b, count, first, last } of rows) {
+  for (const { b, count, first, last, req, role, cell } of rows) {
     const color = COLORS.get(b.key) || "#e5e7eb";
+    const need = [...req].sort((x, y) => x - y).join("〜");
     const what = b.kind === "vessel"
-      ? `${escapeHtml(b.role)} ${escapeHtml(b.sub || "")}　${hhmm(new Date(b.when))}` +
-        (b.required ? `　必要${b.required}分（基準表 ${escapeHtml(b.cell || "")}）` : "")
+      ? `${escapeHtml([...role].join("→"))} ${escapeHtml(b.sub || "")}　` +
+        `${hhmm(new Date(b.when))}` +
+        (need ? `　必要${need}分（基準表 ${escapeHtml([...cell].join("／"))}）` : "")
       : escapeHtml(b.detail || "");
     html += `<tr data-key="${escapeAttr(b.key)}">
       <td><i class="chip" style="background:${color}"></i>${escapeHtml(b.label)}` +
@@ -291,27 +467,31 @@ function drawBlockerList(data) {
   $("blockers").hidden = false;
 }
 
-/* 帯・一覧・セルを相互にハイライトする */
+/* 帯・一覧・ミニバー・縦の行を相互にハイライトする。
+   セレクタを属性だけに緩めてあるので、描画側が data-key/data-keys を
+   付けてさえいれば結線のコードを足さなくてよい */
 function wireHighlighting() {
   const setHi = (key, on) => {
-    document.querySelectorAll(`.band[data-key="${cssEscape(key)}"]`)
+    document.querySelectorAll(`[data-key="${cssEscape(key)}"]`)
       .forEach((n) => n.classList.toggle("hi", on));
-    document.querySelectorAll(`#blockers tr[data-key="${cssEscape(key)}"]`)
-      .forEach((n) => n.classList.toggle("hi", on));
-    document.querySelectorAll(".cell[data-keys]").forEach((n) => {
+    document.querySelectorAll("[data-keys]").forEach((n) => {
       if ((n.dataset.keys || "").split("|").includes(key)) n.classList.toggle("hi", on);
     });
   };
 
-  document.querySelectorAll(".band[data-key], #blockers tr[data-key]").forEach((el) => {
+  document.querySelectorAll("[data-key]").forEach((el) => {
+    if (el.dataset.wired) return;              // 絞り込みの再描画で二重に付けない
+    el.dataset.wired = "1";
     const key = el.dataset.key;
     el.addEventListener("mouseenter", () => setHi(key, true));
     el.addEventListener("mouseleave", () => setHi(key, false));
   });
 
-  document.querySelectorAll(".cell[data-keys]").forEach((el) => {
+  document.querySelectorAll("[data-keys]").forEach((el) => {
+    if (el.dataset.wired) return;
     const keys = (el.dataset.keys || "").split("|").filter(Boolean);
     if (!keys.length) return;
+    el.dataset.wired = "1";
     el.addEventListener("mouseenter", () => keys.forEach((k) => setHi(k, true)));
     el.addEventListener("mouseleave", () => keys.forEach((k) => setHi(k, false)));
   });
@@ -439,7 +619,7 @@ function wireIvCrosshair() {
 // ---------------------------------------------------------------- 根拠表示
 function showDetail(index, el) {
   const s = LAST.slots[index];
-  document.querySelectorAll(".cell.selected").forEach((n) => n.classList.remove("selected"));
+  document.querySelectorAll(".selected").forEach((n) => n.classList.remove("selected"));
   el.classList.add("selected");
 
   const when = new Date(s.when);
