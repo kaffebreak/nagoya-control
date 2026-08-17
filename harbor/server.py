@@ -203,8 +203,12 @@ def do_judge(req: JudgeRequest) -> dict:
     if req.start:
         start = datetime.fromisoformat(req.start)
     else:
-        now = datetime.now()
-        start = min((v.when for v in sched if v.when >= now), default=now)
+        # 起点は必ず現在時刻。入航予定の次の船に合わせると、その船までの
+        # 数十分〜数時間が画面から丸ごと消える（判定できないのではなく、
+        # ただ表示されない）。しかも消える長さが他船の都合で決まるため、
+        # 空いている時間帯ほど手前が長く欠けるという逆の挙動になる。
+        # 10分単位への丸め上げは judge.slots() が行う。
+        start = datetime.now()
     end = start + timedelta(hours=req.hours)
 
     cand = Vessel(
