@@ -77,6 +77,28 @@ h2 { font-size: var(--fs-h2); margin: 0 0 12px; }
   border-bottom: 1px solid var(--panel);
 }
 
+/* ------------------------------------------------------------------ 2カラム */
+/* 判定結果が1000行を超えるので、入力は左に貼り付けたままにする。
+   これが無いと、遠い日を見てから諸元を直すのに毎回上まで戻ることになる */
+.layout {
+  display: grid;
+  /* LOA と GT が横に並ぶ幅。縦に積むと入力欄がいたずらに縦長になる */
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: 0 18px;
+  align-items: start;
+}
+/* .layout の display が [hidden] の display:none に勝ってしまうので、
+   タブを切り替えても消えなくなる。明示的に打ち消す */
+#tab-judge[hidden] { display: none; }
+
+.side { position: sticky; top: 18px; }
+.main { min-width: 0; }              /* グリッド子の既定 auto だと横に溢れる */
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { position: static; }
+}
+
 /* ---------------------------------------------------------------- 入力フォーム */
 label { display: block; font-size: var(--fs-label); color: var(--muted); margin-bottom: 4px; }
 
@@ -144,8 +166,8 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .affix input:focus { outline: none; }
 #berth { width: 8.5em; }
-#loa { width: 4.6em; }
-#gt  { width: 6.4em; }
+#loa { width: 4.2em; }
+#gt  { width: 5.6em; }
 
 .checkline label { margin: 0; font-size: var(--fs-body); color: var(--ink); }
 
@@ -322,7 +344,20 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .vrow.ok { background: #f2faf5; }
 .vrow.ng { background: #fdf5f4; }
-.vrow:hover, .vrow.hi { background: var(--accent-soft); }
+
+/* 推定は可否の色を保ったまま網掛けを重ねる。凡例は網掛けで「推定で可／不可」を
+   示しているのに行が塗りのままだと、凡例と画面が食い違う。とくに信号で判定する
+   船は切替予定表が6時間先までしか無いので、既定の範囲ではほぼ全行が推定になる。
+   隙間を transparent にして下の可否色を透かせ、ホバーは背景色だけ差し替える */
+.vrow.est.ok {
+  background-image: repeating-linear-gradient(45deg,
+    transparent, transparent 5px, #d6ebdf 5px, #d6ebdf 10px);
+}
+.vrow.est.ng {
+  background-image: repeating-linear-gradient(45deg,
+    transparent, transparent 5px, #f6dbd7 5px, #f6dbd7 10px);
+}
+.vrow:hover, .vrow.hi { background-color: var(--accent-soft); }
 .vrow.selected { outline: 2px solid #111; outline-offset: -2px; z-index: 4; }
 
 .vtime {

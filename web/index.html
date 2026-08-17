@@ -18,9 +18,11 @@
     <button type="button" class="tab" data-tab="table">管制間隔表</button>
   </nav>
 
-  <section id="tab-judge">
+  <!-- 判定結果は1000行を超えるので、入力を左に貼り付けておく。
+       遠い日を見ながら諸元を変えて引き直す、という読み方ができる -->
+  <section id="tab-judge" class="layout">
 
-  <div class="panel">
+  <div class="panel side">
     <h2 class="panel-h">対象船</h2>
     <!-- 値そのものが読める相手なので項目ごとの可視ラベルは置かず、
          グループ見出しと前置きラベルだけで束ねる。読み上げとホバー用に
@@ -99,18 +101,20 @@
     </form>
   </div>
 
-  <div class="panel" id="result" hidden>
-    <!-- 上から「区分と警告 → 絞り込みと日付 → 一枠ずつの可否と理由」の順に降りていく -->
-    <div class="badges" id="badges"></div>
-    <div id="warnings"></div>
-    <div id="tlfilter"></div>
-    <div id="timeline"></div>
-    <div class="legend" id="legend"></div>
-  </div>
+  <div class="main">
+    <div class="panel" id="result" hidden>
+      <!-- 上から「区分と警告 → 絞り込みと日付 → 一枠ずつの可否と理由」の順に降りていく -->
+      <div class="badges" id="badges"></div>
+      <div id="warnings"></div>
+      <div id="tlfilter"></div>
+      <div id="timeline"></div>
+      <div class="legend" id="legend"></div>
+    </div>
 
-  <div class="panel" id="detail" hidden>
-    <h2>選択したスロットの根拠</h2>
-    <div id="detailBody"></div>
+    <div class="panel" id="detail" hidden>
+      <h2>選択したスロットの根拠</h2>
+      <div id="detailBody"></div>
+    </div>
   </div>
 
   </section>
