@@ -235,12 +235,14 @@ def do_judge(req: JudgeRequest) -> dict:
         # 見えるので根拠として出す。
         "displacementNotes": [],
     }
-    if cat.unknown:
-        out["warnings"].append(cat.reason)
-        return out
-
     # ---- 管制船舶: 基準表で空きスロットを探索
     if cls.is_controlled:
+        # 区分が付かなければ推測せず判定を止める。基準表を引けないのは
+        # 管制船舶だけの問題なので、この判断は必ずこの分岐の中で行う
+        # （外に出すと、基準表を使わない非管制船まで巻き添えで止まる）。
+        if cat.unknown:
+            out["warnings"].append(cat.reason)
+            return out
         out["mode"] = "interval"
         for v in judge.find_slots(cand, sched, start, end):
             out["slots"].append({
@@ -278,6 +280,10 @@ def do_judge(req: JudgeRequest) -> dict:
     # ---- 管制対象船舶・対象外: 信号で通航可否
     # 対象外（全長50m未満又は総トン数500t未満）も禁止信号Xでは港長の指示が要るため、
     # 「無制限」とはせず信号表を引く。
+    # ここで岸壁に要るのは「金城水域からの出航か」だけで、基準表の区分は要らない。
+    # 未登録の岸壁は from_kinjo が False に倒れるが、金城水域にある岸壁は
+    # data/berths.yaml に網羅されている（水域内にそれらの岸壁しか無い）ので、
+    # 未登録＝金城ではない。したがってこの既定で正しい。
     out["mode"] = "signal"
     out["signalClass"] = (
         signal_rules.SUBJECT if cls.is_subject else signal_rules.SMALL

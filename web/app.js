@@ -15,6 +15,23 @@ let LAST = null;
 let COLORS = new Map();             // blocker key -> color
 let IVTABLE = null;                 // 管制間隔基準表（初回タブ表示時に取得して保持）
 let TLFILTER = "all";               // 縦タイムラインの絞り込み: all | ok
+let WORD = null;                    // 船種で変わる文言。render() で決める
+
+/* 管制船舶は管制を「取得」するが、管制対象船舶・対象外は管制を取得できる船
+   ではないので「通航」。判定の中身は同じでも使える動詞が違うため、
+   画面に出す語はここ一箇所で船種から決める。 */
+function wordingFor(data) {
+  const take = data.mode === "interval";
+  return {
+    can:    take ? "取得可"   : "通航可",
+    cannot: take ? "取得不可" : "通航不可",
+    unit:   "枠",
+    head:   take ? "次に管制を取得できるのは" : "次に通航できるのは",
+    none:   take ? "この表示範囲に管制を取得できる時刻はありません"
+                 : "この表示範囲に通航できる時刻はありません",
+    empty:  take ? "取得できる枠がありません。" : "通航できる枠がありません。",
+  };
+}
 
 const pad = (n) => String(n).padStart(2, "0");
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -105,16 +122,20 @@ function render(data) {
   const cls = data.vesselClass;
   const klass = cls === "管制船舶" ? "controlled"
               : cls === "管制対象船舶" ? "subject" : "exempt";
+  // 基準表の区分は基準表で判定したときだけ出す。信号で判定した船に出すと、
+  // 引いてもいない表で判定したように読める（非管制船は基準表を引かない）
+  const useTable = data.mode === "interval";
   $("badges").innerHTML = [
     `<span class="badge ${klass}">${cls}</span>`,
-    data.category ? `<span class="badge">基準表 ${escapeHtml(data.category)}</span>` : "",
+    useTable && data.category
+      ? `<span class="badge">基準表 ${escapeHtml(data.category)}</span>` : "",
     data.mode === "signal" ? `<span class="badge">信号による判定</span>` : "",
-    data.mode === "interval" ? `<span class="badge">基準表による判定</span>` : "",
+    useTable ? `<span class="badge">基準表による判定</span>` : "",
   ].filter(Boolean).join("");
 
   const warn = [];
   if (data.vesselClassReason) warn.push(`区分の根拠: ${data.vesselClassReason}`);
-  if (data.categoryNote && !data.category) warn.push(data.categoryNote);
+  if (useTable && data.categoryNote && !data.category) warn.push(data.categoryNote);
   (data.warnings || []).forEach((w) => warn.push(w));
   $("warnings").innerHTML =
     warn.map((w) => `<div class="warn">${escapeHtml(w)}</div>`).join("") +
@@ -132,6 +153,7 @@ function render(data) {
   }
 
   TLFILTER = "all";
+  WORD = wordingFor(data);
   drawAnswer(data);
   drawMini(data);
   drawFilter(data);
@@ -159,13 +181,14 @@ function drawAnswer(data) {
   const slots = data.slots;
   const ok = slots.filter((s) => s.allowed).length;
   const estOk = slots.filter((s) => s.allowed && s.estimated).length;
-  const sum = `この範囲 ${slots.length} 枠中 <strong>${ok}</strong> 枠が取得可` +
-    (estOk ? `（うち ${estOk} 枠は推定）` : "");
+  const u = WORD.unit;
+  const sum = `この範囲 ${slots.length} ${u}中 <strong>${ok}</strong> ${u}が${WORD.can}` +
+    (estOk ? `（うち ${estOk} ${u}は推定）` : "");
 
   const i = slots.findIndex((s) => s.allowed);
   if (i < 0) {
     $("answer").innerHTML = `<div class="answer none">
-      <p class="answer-label">この表示範囲に取得できる枠はありません</p>
+      <p class="answer-label">${WORD.none}</p>
       <p class="answer-sub">${sum}。表示範囲を延ばすか、条件を見直してください。</p></div>`;
     return;
   }
@@ -180,11 +203,11 @@ function drawAnswer(data) {
   const until = dayKey(from) === dayKey(last)
     ? hhmm(last) : `${dayLabel(last)} ${hhmm(last)}`;
   const run = n - i > 1
-    ? `そのまま <strong>${until}</strong> まで ${n - i} 枠連続で取得可`
-    : `連続するのはこの1枠のみ`;
+    ? `そのまま <strong>${until}</strong> まで ${n - i} ${u}連続で${WORD.can}`
+    : `連続するのはこの1${u}のみ`;
 
   $("answer").innerHTML = `<div class="answer ${est ? "est" : "ok"}">
-    <p class="answer-label">次に管制を取得できるのは</p>
+    <p class="answer-label">${WORD.head}</p>
     <p class="answer-time">${dayLabel(from)} <strong>${hhmm(from)}</strong>` +
     (est ? `<span class="answer-tag">推定</span>` : "") + `</p>
     <p class="answer-sub">${run} ／ ${sum}</p></div>`;
@@ -224,7 +247,7 @@ function drawMini(data) {
 }
 
 function drawFilter(data) {
-  $("tlfilter").innerHTML = [["all", "すべて"], ["ok", "取得可のみ"]]
+  $("tlfilter").innerHTML = [["all", "すべて"], ["ok", `${WORD.can}のみ`]]
     .map(([v, t]) => `<button type="button" class="chipbtn` +
       `${TLFILTER === v ? " active" : ""}" data-f="${v}">${t}</button>`).join("");
   $("tlfilter").querySelectorAll(".chipbtn").forEach((el) => {
@@ -298,7 +321,7 @@ function runFacts(lookup, r) {
 
 function slotRow(s, row) {
   const cl = [s.allowed ? "ok" : "ng", s.estimated ? "est" : ""].join(" ");
-  const label = (s.allowed ? "取得可" : "取得不可") + (s.estimated ? "（推定）" : "");
+  const label = (s.allowed ? WORD.can : WORD.cannot) + (s.estimated ? "（推定）" : "");
   const tip = `${hhmm(s.date)} ${label}` +
     (s.reasons && s.reasons.length ? `\n${s.reasons.join("\n")}` : "");
   return `<div class="vrow ${cl}" style="grid-row:${row}" data-i="${s.index}" ` +
@@ -317,7 +340,7 @@ function keysAttr(s) {
 /* 絞り込みで消した不可枠。空白期間そのものが見えなくなるのを防ぐ */
 function gapRow(row, n) {
   return `<div class="vgap" style="grid-row:${row}">` +
-    `⋯ ${n * 10}分（${n}枠）取得不可</div>`;
+    `⋯ ${n * 10}分（${n}${WORD.unit}）${WORD.cannot}</div>`;
 }
 
 /* 実データと推定の境界。CSSのcontentではなくJSから出すので文言を変えられる */
@@ -393,7 +416,7 @@ function drawTimeline(data) {
 
   $("timeline").innerHTML = html
     ? `<div class="vscroll">${html}</div>`
-    : `<p class="empty">取得できる枠がありません。「すべて」に戻すと理由を確認できます。</p>`;
+    : `<p class="empty">${WORD.empty}「すべて」に戻すと理由を確認できます。</p>`;
   $("timeline").querySelectorAll(".vrow[data-i]").forEach((el) => {
     el.addEventListener("click", () => showDetail(Number(el.dataset.i), el));
   });
@@ -624,7 +647,7 @@ function showDetail(index, el) {
 
   const when = new Date(s.when);
   let html = `<p class="note"><strong>${dayLabel(when)} ${hhmm(when)}</strong> — ` +
-    `${s.allowed ? "取得可能" : "取得不可"}${s.estimated ? "（推定）" : ""}</p>`;
+    `${s.allowed ? WORD.can : WORD.cannot}${s.estimated ? "（推定）" : ""}</p>`;
 
   if (s.reasons && s.reasons.length) {
     html += `<ul>` + s.reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join("") + `</ul>`;
