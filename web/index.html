@@ -21,61 +21,91 @@
   <section id="tab-judge">
 
   <div class="panel">
-    <h2>対象船の入力</h2>
-    <form class="grid" id="form">
-      <div>
-        <label for="kind">航行の種類</label>
-        <select id="kind">
-          <option value="入港">入港</option>
-          <option value="出港">出港</option>
-          <option value="移動">港内移動</option>
-        </select>
+    <h2 class="panel-h">対象船</h2>
+    <!-- 値そのものが読める相手なので項目ごとの可視ラベルは置かず、
+         グループ見出しと前置きラベルだけで束ねる。読み上げとホバー用に
+         aria-label / title は各コントロールに残す -->
+    <form id="form">
+
+      <div class="fgroup" role="group" aria-labelledby="g-nav">
+        <p class="fgroup-h" id="g-nav">航行</p>
+        <div class="frow">
+          <select id="kind" aria-label="航行の種類" title="航行の種類">
+            <option value="入港">入港</option>
+            <option value="出港">出港</option>
+            <option value="移動">港内移動</option>
+          </select>
+          <select id="route" aria-label="使用水路（航路）" title="使用水路（航路）"></select>
+          <span class="affix">
+            <span class="affix-fix" id="berthFix">岸壁</span>
+            <input id="berth" value="W78" aria-label="岸壁" title="岸壁" />
+          </span>
+        </div>
       </div>
-      <div>
-        <label for="route">使用水路（航路）</label>
-        <select id="route"></select>
+
+      <div class="fgroup" role="group" aria-labelledby="g-spec">
+        <p class="fgroup-h" id="g-spec">船舶諸元</p>
+        <div class="frow">
+          <span class="affix">
+            <span class="affix-fix">LOA</span>
+            <input id="loa" type="number" value="199" min="1" step="1"
+                   aria-label="全長 (m)" title="全長 (m)" />
+            <span class="affix-fix">m</span>
+          </span>
+          <span class="affix">
+            <span class="affix-fix">GT</span>
+            <input id="gt" type="number" value="40000" min="0" step="100"
+                   aria-label="総トン数 (t)" title="総トン数 (t)" />
+            <span class="affix-fix">t</span>
+          </span>
+        </div>
+        <div class="checkline">
+          <input id="tanker" type="checkbox" />
+          <label for="tanker">油送船</label>
+          <span class="help-wrap" id="tankerHelp">
+            <button type="button" class="help" id="tankerHelpBtn"
+                    aria-label="油送船とは" aria-describedby="tankerTip">?</button>
+            <!-- pre-line で改行をそのまま出すので、この文面は字下げしない -->
+            <span class="tip" id="tankerTip" role="tooltip">規程が定める区分で、船種名ではありません。
+原油・液化石油ガス（LPG）・引火点23℃未満（密閉式引火点測定器による）の液体を積載している船舶。LPG運搬船（VLGC）も含みます。
+引火性・爆発性の蒸気を発する物質を荷卸し後、ガス検定を行い火災・爆発のおそれがないことを船長が確認していない船舶も該当します。
+
+影響するのは船舶の区分だけです。チェックし、かつ総トン数5,000t以上のときにかぎり「管制船舶」になります。5,000t未満ではチェックしても判定は変わりません。基準表の行・列区分には影響しません。</span>
+          </span>
+        </div>
       </div>
-      <div>
-        <label for="berth">岸壁<span id="berthHint"></span></label>
-        <input id="berth" value="W78" placeholder="W78 / TS1 / K-5" />
+
+      <div class="actions">
+        <button id="go" type="submit">判定</button>
       </div>
-      <div>
-        <label for="loa">全長 (m)</label>
-        <input id="loa" type="number" value="199" min="1" step="1" />
-      </div>
-      <div>
-        <label for="gt">総トン数 (t)</label>
-        <input id="gt" type="number" value="40000" min="0" step="100" />
-      </div>
-      <div class="checkline">
-        <input id="tanker" type="checkbox" />
-        <label for="tanker">油送船</label>
-      </div>
-      <div>
-        <label for="hours">表示範囲 (時間)</label>
-        <input id="hours" type="number" value="24" min="6" max="336" step="6" />
-      </div>
-      <div>
-        <button id="go" type="submit">判定する</button>
-      </div>
+
+      <details class="opts">
+        <summary id="optsSummary">表示オプション</summary>
+        <div class="opts-body">
+          <label class="radioline">
+            <input type="radio" name="span" id="spanAll" value="all" checked />
+            <span>全時間（入航予定の最後まで）</span>
+          </label>
+          <label class="radioline">
+            <input type="radio" name="span" id="spanHours" value="hours" />
+            <span>時間を指定</span>
+            <input id="hours" type="number" value="24" min="6" max="336" step="6"
+                   disabled aria-label="表示範囲 (時間)" title="表示範囲 (時間)" />
+            <span class="unit">時間</span>
+          </label>
+        </div>
+      </details>
+
     </form>
   </div>
 
   <div class="panel" id="result" hidden>
-    <!-- 上から「いつ取れる → 24時間の俯瞰 → 一枠ずつの理由」の順に降りていく -->
-    <div id="answer"></div>
+    <!-- 上から「区分と警告 → 絞り込みと日付 → 一枠ずつの可否と理由」の順に降りていく -->
     <div class="badges" id="badges"></div>
     <div id="warnings"></div>
-    <div id="mini"></div>
     <div id="tlfilter"></div>
     <div id="timeline"></div>
     <div class="legend" id="legend"></div>
-  </div>
-
-  <div class="panel" id="blockers" hidden>
-    <h2>影響している制約</h2>
-    <p class="note">行にカーソルを合わせると、タイムライン上の該当区間が光ります。</p>
-    <div id="blockersBody"></div>
   </div>
 
   <div class="panel" id="detail" hidden>
@@ -105,7 +135,10 @@
     本アプリは公開情報（名古屋港海上交通センター）をもとにした補助ツールです。
     実際の運航可否は必ず海上交通センターの管制に従ってください。
     「推定」と表示された範囲は、信号切替予定表の対象外（6時間より先）を
-    入航予定から推定したものです。
+    入航予定から推定したものです。信号で判定する船（管制対象船舶・対象外）は
+    切替予定表が6時間先までしか無いため、既定の表示範囲ではほぼ全体が推定になります。
+    また管制船舶の判定には「推定」の印が付きませんが、先の時刻ほど根拠である
+    入航予定そのものが入れ替わります。数日先は目安としてご覧ください。
   </p>
 
 </div>

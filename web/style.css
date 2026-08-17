@@ -19,12 +19,10 @@
 
   /* 文字サイズ。情報量の多い画面で文字まで小さいと身構えないと読めない。
      全19箇所がベタ書きだったのをここに集約し、一箇所で調整できるようにする */
-  --fs-hero: 30px;    /* 見出しの時刻。画面で一番大きい */
   --fs-h1: 22px;
   --fs-h2: 17px;
   --fs-body: 16px;
   --fs-label: 13px;   /* ラベル・注記・凡例・表・縦タイムライン */
-  --fs-tl: 12px;      /* ミニバーの時刻目盛 */
   --fs-small: 12px;   /* 管制間隔表・免責 */
 }
 
@@ -80,13 +78,6 @@ h2 { font-size: var(--fs-h2); margin: 0 0 12px; }
 }
 
 /* ---------------------------------------------------------------- 入力フォーム */
-form.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 14px 16px;
-  align-items: end;
-}
-
 label { display: block; font-size: var(--fs-label); color: var(--muted); margin-bottom: 4px; }
 
 input, select, button {
@@ -113,40 +104,133 @@ button {
 button:hover { filter: brightness(1.08); }
 button:disabled { opacity: .55; cursor: default; }
 
-/* ------------------------------------------------------------------- 判定結果 */
-/* 「いつ取れるか」への答え。数を出して緑を探させないための見出し */
-.answer {
-  border-left: 4px solid var(--ok);
-  background: var(--ok-bg);
-  border-radius: 0 8px 8px 0;
-  padding: 12px 18px;
-  margin-bottom: 16px;
-}
-.answer.est  { border-left-color: var(--est-ink); background: var(--est-bg); }
-.answer.none { border-left-color: var(--ng); background: var(--ng-bg); }
+/* 項目ごとの可視ラベルは置かず、グループ見出しと前置きラベルで束ねる。
+   input/select/button が既定で width:100% なので、この節の各要素は
+   個別に width を戻す必要がある */
+.panel-h { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 16px; }
 
-.answer-label { font-size: var(--fs-label); margin: 0; opacity: .85; }
-.answer-time {
-  font-size: var(--fs-hero);
-  line-height: 1.25;
-  margin: 2px 0 4px;
+.fgroup { margin-bottom: 16px; }
+.fgroup-h {
+  font-size: var(--fs-label);
+  color: var(--muted);
+  font-weight: 600;
+  margin: 0 0 7px;
+}
+
+.frow { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; }
+.frow select { width: auto; }
+#kind  { min-width: 7.5em; }
+#route { min-width: 6em; }
+
+/* 単位と項目名は外枠側が持ち、input は枠なしで中に嵌める。
+   岸壁も同じ形にして、裸のテキスト入力を残さない */
+.affix {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #fff;
+}
+.affix:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.affix-fix { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
+.affix input {
+  border: 0;
+  border-radius: 0;
+  padding: 7px 0;
+  background: transparent;
   font-variant-numeric: tabular-nums;
 }
-.answer-time strong { font-size: 1.28em; letter-spacing: .01em; }
-.answer.ok   .answer-time { color: var(--ok); }
-.answer.est  .answer-time { color: var(--est-ink); }
-.answer.none .answer-label { font-size: var(--fs-h2); font-weight: 600; color: var(--ng); }
+.affix input:focus { outline: none; }
+#berth { width: 8.5em; }
+#loa { width: 4.6em; }
+#gt  { width: 6.4em; }
 
-.answer-tag {
+.checkline label { margin: 0; font-size: var(--fs-body); color: var(--ink); }
+
+.actions { display: flex; justify-content: center; margin: 20px 0 4px; }
+.actions button { width: auto; min-width: 12em; padding: 9px 30px; }
+
+/* ------------------------------------------------------------- 表示オプション */
+.opts { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 10px; }
+.opts > summary {
+  list-style: none;                 /* 既定の三角を消して ▾ を自前で出す */
+  cursor: pointer;
+  width: max-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-label);
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  padding: 1px 10px;
-  margin-left: 10px;
-  vertical-align: middle;
+  color: var(--muted);
 }
-.answer-sub { font-size: var(--fs-label); margin: 0; color: var(--ink); opacity: .8; }
+.opts > summary::-webkit-details-marker { display: none; }
+.opts > summary::after { content: "▾"; transition: transform .15s ease; }
+.opts[open] > summary::after { transform: rotate(180deg); }
+.opts > summary:hover { color: var(--ink); }
+.opts > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 
+.opts-body { display: flex; flex-direction: column; gap: 9px; padding: 12px 0 2px; }
+.radioline {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; font-size: var(--fs-body); color: var(--ink);
+}
+.radioline input[type="radio"] { width: auto; margin: 0; }
+.radioline #hours { width: 5.4em; }
+.radioline .unit { font-size: var(--fs-label); color: var(--muted); }
+.radioline input:disabled { background: var(--bg); color: var(--muted); }
+
+/* ----------------------------------------------------------- 補足ツールチップ */
+/* 規程原文なので native title では読めない。ホバーで一時表示し、クリックで
+   固定して選択・コピーできるようにする（タッチ端末でも読める）。
+   フォームを含む祖先に overflow を持つ要素は無いので absolute で外へ出せる */
+.help-wrap { position: relative; display: inline-flex; align-items: center; }
+.help {
+  width: 18px; height: 18px; padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px; font-weight: 700; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: help;
+}
+.help:hover, .help-wrap.pinned .help {
+  filter: none;                     /* button:hover の brightness を打ち消す */
+  background: var(--accent-soft); color: var(--accent); border-color: var(--accent);
+}
+
+.tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 48px));   /* body の padding 24px×2 を残す */
+  white-space: pre-line;                        /* 改行をそのまま出す */
+  background: #1b1f24;
+  color: #fff;
+  font-size: var(--fs-label);
+  line-height: 1.6;
+  padding: 11px 13px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
+  pointer-events: none;                         /* ホバー中は操作を邪魔しない */
+  opacity: 0; visibility: hidden;
+  transition: opacity .12s ease;
+}
+.tip::before {
+  content: "";
+  position: absolute; bottom: 100%; left: 14px;
+  border: 6px solid transparent; border-bottom-color: #1b1f24;
+}
+.help-wrap:hover .tip,
+.help:focus-visible + .tip,
+.help-wrap.pinned .tip { opacity: 1; visibility: visible; }
+/* 固定中だけ触れるようにする。原文を引用したい場面がある */
+.help-wrap.pinned .tip { pointer-events: auto; user-select: text; }
+
+/* ------------------------------------------------------------------- 判定結果 */
 .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 
 .badge {
@@ -159,6 +243,7 @@ button:disabled { opacity: .55; cursor: default; }
 .badge.controlled { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .badge.subject    { background: var(--est-bg); color: var(--est-ink); border-color: transparent; }
 .badge.exempt     { background: var(--bg); color: var(--muted); }
+.badge.range      { font-variant-numeric: tabular-nums; }
 
 .note { font-size: var(--fs-label); color: var(--muted); margin: 6px 0 10px; }
 
@@ -172,59 +257,11 @@ button:disabled { opacity: .55; cursor: default; }
   margin-bottom: 10px;
 }
 
-/* ------------------------------------------------------- 24時間ミニ横バー（サブ） */
-/* 24時間全体の傾向を一瞬で俯瞰するのは横並びの方が強い。
-   ただし主役は縦なので、帯レーンは持たず可否だけを塗る細い帯に徹する */
-.mini-day { margin-bottom: 10px; }
-.mini-head { font-size: var(--fs-label); color: var(--muted); margin-bottom: 3px; }
-
-.mini-tl {
-  display: grid;
-  grid-template-columns: repeat(144, 1fr);
-  row-gap: 2px;
-}
-
-.ms {
-  grid-row: 1;
-  height: 16px;
-  width: auto;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  cursor: pointer;
-  background: #e9edf2;
-}
-.ms.ok { background: var(--ok-bg); }
-.ms.ng { background: var(--ng-bg); }
-
-/* 推定は可否を保ったままハッチングを重ねる。
-   可否を潰して一色にすると「推定範囲で通れるのか」が読めなくなる */
-.ms.est.ok {
-  background: repeating-linear-gradient(45deg,
-    var(--ok-bg), var(--ok-bg) 4px, #eaf6ef 4px, #eaf6ef 8px);
-}
-.ms.est.ng {
-  background: repeating-linear-gradient(45deg,
-    var(--ng-bg), var(--ng-bg) 4px, #fce9e6 4px, #fce9e6 8px);
-}
-.ms.none { background: transparent; cursor: default; }
-.ms.hi { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 3; }
-.ms:hover { filter: brightness(.9); }
-
-.mini-h {
-  grid-row: 2;
-  font-size: var(--fs-tl);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  border-left: 1px solid var(--line);
-  padding-left: 3px;
-  line-height: 1.3;
-}
-
-.mini-hz { grid-row: 1; border-left: 2px dashed #c2601a; pointer-events: none; z-index: 4; }
-
-/* ------------------------------------------------------------- 絞り込みチップ */
-#tlfilter { display: flex; gap: 6px; margin: 16px 0 8px; }
+/* --------------------------------------------------- 絞り込みと日付ジャンプ */
+#tlfilter { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 8px; align-items: center; }
+.chipgap { flex: 0 0 12px; }
+.chipbtn.day { font-variant-numeric: tabular-nums; color: var(--muted); }
+.chipbtn.day:hover { color: var(--accent); }
 
 .chipbtn {
   width: auto;
@@ -242,7 +279,8 @@ button:disabled { opacity: .55; cursor: default; }
 /* ---------------------------------------------------- 縦タイムライン（メイン） */
 /* 実際の読み方は「今から何時に取れる → その後どうなる → なんで取れない」と
    上から順に降りていく流れなので、縦の方が人間の読み方に合う。
-   表示範囲は最大336時間=2016行になりうるため、ページごと流さず自前の枠に閉じる */
+   既定では入航予定の最後まで出すので1000行を超えうる。ページごと流さず
+   自前の枠に閉じ、日ごとの見出しを固定して現在地が判るようにする */
 .vscroll {
   max-height: 70vh;
   overflow-y: auto;
@@ -286,8 +324,6 @@ button:disabled { opacity: .55; cursor: default; }
 .vrow.ng { background: #fdf5f4; }
 .vrow:hover, .vrow.hi { background: var(--accent-soft); }
 .vrow.selected { outline: 2px solid #111; outline-offset: -2px; z-index: 4; }
-.vrow.flash { animation: vflash 900ms ease-out; }
-@keyframes vflash { from { background: #ffe9a3; } }
 
 .vtime {
   flex: 0 0 var(--w-time);
@@ -368,22 +404,14 @@ button:disabled { opacity: .55; cursor: default; }
 .swatch.eng { background: repeating-linear-gradient(45deg,
   var(--ng-bg), var(--ng-bg) 4px, #fce9e6 4px, #fce9e6 8px); }
 
-/* ------------------------------------------------------------------ 制約一覧 */
-#blockers table, #detail table { width: 100%; border-collapse: collapse; font-size: var(--fs-label); }
-#blockers th, #blockers td, #detail th, #detail td {
+/* ------------------------------------------------------ 選択したスロットの根拠 */
+#detail table { width: 100%; border-collapse: collapse; font-size: var(--fs-label); }
+#detail th, #detail td {
   text-align: left; padding: 6px 8px;
   border-bottom: 1px solid var(--line); vertical-align: top;
 }
-#blockers th, #detail th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+#detail th { color: var(--muted); font-weight: 500; white-space: nowrap; }
 #detail tr.bad td { background: var(--ng-bg); }
-#blockers tbody tr { cursor: pointer; }
-#blockers tbody tr:hover, #blockers tbody tr.hi { background: var(--accent-soft); }
-
-.chip {
-  display: inline-block; width: 11px; height: 11px;
-  border-radius: 3px; margin-right: 6px; vertical-align: -1px;
-  border: 1px solid rgba(0,0,0,.15);
-}
 
 /* -------------------------------------------------------------- 管制間隔基準表 */
 /* 24行 × 21列。行見出しを固定しないと右端の列で何の行か判らなくなる */

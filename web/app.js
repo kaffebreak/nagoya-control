@@ -16,6 +16,7 @@ let COLORS = new Map();             // blocker key -> color
 let IVTABLE = null;                 // 管制間隔基準表（初回タブ表示時に取得して保持）
 let TLFILTER = "all";               // 縦タイムラインの絞り込み: all | ok
 let WORD = null;                    // 船種で変わる文言。render() で決める
+let HL = new Map();                 // 制約キー -> ハイライト対象要素。描画のたびに作り直す
 
 /* 管制船舶は管制を「取得」するが、管制対象船舶・対象外は管制を取得できる船
    ではないので「通航」。判定の中身は同じでも使える動詞が違うため、
@@ -26,9 +27,6 @@ function wordingFor(data) {
     can:    take ? "取得可"   : "通航可",
     cannot: take ? "取得不可" : "通航不可",
     unit:   "枠",
-    head:   take ? "次に管制を取得できるのは" : "次に通航できるのは",
-    none:   take ? "この表示範囲に管制を取得できる時刻はありません"
-                 : "この表示範囲に通航できる時刻はありません",
     empty:  take ? "取得できる枠がありません。" : "通航できる枠がありません。",
   };
 }
@@ -50,6 +48,12 @@ async function init() {
   syncRoutes();
   $("kind").addEventListener("change", syncRoutes);
   $("form").addEventListener("submit", onSubmit);
+  $("spanAll").addEventListener("change", syncSpan);
+  $("spanHours").addEventListener("change", syncSpan);
+  $("hours").addEventListener("input", () => syncSpan());
+  syncSpan();
+  wireTip();
+  wireWheelGuard();
   wireTabs();
 
   const t = META.table;
@@ -62,9 +66,37 @@ function syncRoutes() {
   const kind = $("kind").value;
   const routes = ((META && META.routesByKind) || {})[kind] || [];
   $("route").innerHTML = routes.map((r) => `<option>${r}</option>`).join("");
-  $("berthHint").textContent = kind === "移動" ? "（例 W57→I-6）" : "";
-  if (kind === "移動" && !$("berth").value.includes("→")) $("berth").value = "W57→I-6";
-  if (kind !== "移動" && $("berth").value.includes("→")) $("berth").value = "W78";
+
+  // 項目ごとの可視ラベルを畳んだので、移動のときの「移動元→移動先」書式は
+  // 前置きラベルで伝える。placeholder には置けない（下で必ず値を入れるため
+  // 空にならず、placeholder は一度も表示されない）
+  const move = kind === "移動";
+  const berth = $("berth");
+  const label = move ? "移動元→先" : "岸壁";
+  $("berthFix").textContent = label;
+  berth.title = move ? "移動元→移動先の岸壁" : "岸壁";
+  berth.setAttribute("aria-label", berth.title);
+  if (move && !berth.value.includes("→")) berth.value = "W57→I-6";
+  if (!move && berth.value.includes("→")) berth.value = "W78";
+}
+
+/* 表示範囲。既定は「入航予定の最後まで」で、そのとき hours は null を送る
+   （終端はサーバが予定表から決める）。時間指定はオプション扱い */
+function spanHours() {
+  if (!$("spanHours").checked) return null;
+  const h = Number($("hours").value);
+  return Number.isFinite(h) && h > 0 ? h : null;
+}
+
+/* 畳んだままでも今の設定が判るよう summary に出す。既定側を無印にすると
+   「なぜ8日ぶん出ているのか」が画面のどこにも書かれていないことになる。
+   ev があるのは利用者がラジオを操作したときだけなので、初期化では奪わない */
+function syncSpan(ev) {
+  const on = $("spanHours").checked;
+  $("hours").disabled = !on;
+  $("optsSummary").textContent =
+    `表示オプション（${on ? `${Number($("hours").value) || 24}時間` : "全時間"}）`;
+  if (on && ev) $("hours").focus();
 }
 
 // ---------------------------------------------------------------- 判定要求
@@ -82,7 +114,7 @@ async function onSubmit(ev) {
     loa: Number($("loa").value),
     grossTons: Number($("gt").value),
     isTanker: $("tanker").checked,
-    hours: Number($("hours").value),
+    hours: spanHours(),
   };
 
   try {
@@ -101,16 +133,57 @@ async function onSubmit(ev) {
       `<p class="empty">判定に失敗しました: ${escapeHtml(String(err))}</p>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = "判定する";
+    btn.textContent = "判定";
   }
+}
+
+/* 油送船の補足。規程原文なので引用したい場面があり、ホバーだけだと
+   選択もコピーもできない。クリックで固定し、そのあいだは触れるようにする
+   （タッチ端末でも読めるようになる） */
+function wireTip() {
+  const wrap = $("tankerHelp");
+  const close = () => wrap.classList.remove("pinned");
+  $("tankerHelpBtn").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    wrap.classList.toggle("pinned");
+  });
+  document.addEventListener("click", (ev) => {
+    if (!wrap.contains(ev.target)) close();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") close();
+  });
+}
+
+/* type=number はフォーカス中にホイールを回すと値が変わる。既定の表示範囲だと
+   縦に数万px 流すことになるので、諸元が黙って書き換わる事故が起きる */
+function wireWheelGuard() {
+  for (const id of ["loa", "gt", "hours"]) {
+    $(id).addEventListener("wheel", () => $(id).blur(), { passive: true });
+  }
+}
+
+/* 帯の色。入航予定の最後まで出すと相異なる制約が80件を超え、全体で通し番号を
+   振ると10色では1色あたり8件が重なって別の船が同色になる。帯は暦日ごとに
+   切れるので（bandsFor が日単位）、色も日ごとに振り直す。
+   混雑日は1日で10本を超えることがあるが、時刻順に振るので色が一巡する頃には
+   最初の帯はとうに過ぎており、同色どうしが横に並ぶことはない（実データ10日で
+   「同色かつ時間が重なる組」は0件）。よって10色で足りる。
+   キーは 日付|制約 だが、data-key 属性は生の制約キーのまま（ハイライトの
+   連動は日をまたいで効かせる必要がある） */
+function colorKey(date, key) {
+  return `${dayKey(date)}|${key}`;
 }
 
 function assignColors(data) {
   COLORS = new Map();
-  let i = 0;
-  for (const s of data.slots || []) {
-    for (const b of s.blockers || []) {
-      if (!COLORS.has(b.key)) COLORS.set(b.key, PALETTE[i++ % PALETTE.length]);
+  for (const { date, lookup } of byDayOf(data)) {
+    let i = 0;
+    for (const s of [...lookup.keys()].sort((a, b) => a - b).map((k) => lookup.get(k))) {
+      for (const b of s.blockers || []) {
+        const ck = colorKey(date, b.key);
+        if (!COLORS.has(ck)) COLORS.set(ck, PALETTE[i++ % PALETTE.length]);
+      }
     }
   }
 }
@@ -131,6 +204,7 @@ function render(data) {
       ? `<span class="badge">基準表 ${escapeHtml(data.category)}</span>` : "",
     data.mode === "signal" ? `<span class="badge">信号による判定</span>` : "",
     useTable ? `<span class="badge">基準表による判定</span>` : "",
+    rangeBadge(data),
   ].filter(Boolean).join("");
 
   const warn = [];
@@ -146,20 +220,17 @@ function render(data) {
       : "");
 
   if (!data.slots || !data.slots.length) {
-    for (const id of ["answer", "mini", "tlfilter", "legend"]) $(id).innerHTML = "";
+    for (const id of ["tlfilter", "legend"]) $(id).innerHTML = "";
     $("timeline").innerHTML = `<p class="empty">判定できるスロットがありません。</p>`;
-    $("blockers").hidden = true;
     return;
   }
 
-  TLFILTER = "all";
+  // 絞り込みは判定をまたいで保つ。既定が1000行を超えるので、絞ってから
+  // 諸元を変えるたびにフルリストへ戻されると探し直しになる
   WORD = wordingFor(data);
-  drawAnswer(data);
-  drawMini(data);
   drawFilter(data);
   drawTimeline(data);
   drawLegend(data);
-  drawBlockerList(data);
   wireHighlighting();
 }
 
@@ -175,82 +246,26 @@ function byDayOf(data) {
   return [...byDay.values()];
 }
 
-/* いちばん知りたいのは「いつ取れるか」。数を出して緑を探させるのではなく、
-   時刻そのものを最初に大きく答える */
-function drawAnswer(data) {
-  const slots = data.slots;
-  const ok = slots.filter((s) => s.allowed).length;
-  const estOk = slots.filter((s) => s.allowed && s.estimated).length;
-  const u = WORD.unit;
-  const sum = `この範囲 ${slots.length} ${u}中 <strong>${ok}</strong> ${u}が${WORD.can}` +
-    (estOk ? `（うち ${estOk} ${u}は推定）` : "");
-
-  const i = slots.findIndex((s) => s.allowed);
-  if (i < 0) {
-    $("answer").innerHTML = `<div class="answer none">
-      <p class="answer-label">${WORD.none}</p>
-      <p class="answer-sub">${sum}。表示範囲を延ばすか、条件を見直してください。</p></div>`;
-    return;
-  }
-
-  let n = i;
-  while (n < slots.length && slots[n].allowed) n++;
-  const from = new Date(slots[i].when);
-  const last = new Date(slots[n - 1].when);
-  const est = slots[i].estimated;
-  // 日をまたぐ連続だと hh:mm だけでは開始時刻と見分けが付かない
-  // （24時間ぶん全部が可なら、末尾は翌日の同時刻になる）
-  const until = dayKey(from) === dayKey(last)
-    ? hhmm(last) : `${dayLabel(last)} ${hhmm(last)}`;
-  const run = n - i > 1
-    ? `そのまま <strong>${until}</strong> まで ${n - i} ${u}連続で${WORD.can}`
-    : `連続するのはこの1${u}のみ`;
-
-  $("answer").innerHTML = `<div class="answer ${est ? "est" : "ok"}">
-    <p class="answer-label">${WORD.head}</p>
-    <p class="answer-time">${dayLabel(from)} <strong>${hhmm(from)}</strong>` +
-    (est ? `<span class="answer-tag">推定</span>` : "") + `</p>
-    <p class="answer-sub">${run} ／ ${sum}</p></div>`;
-}
-
-/* 24時間の俯瞰（サブ）。帯レーンは持たず可否だけを塗り、
-   クリックで縦タイムラインの該当時刻へ飛ばす役に徹する */
-function drawMini(data) {
-  const horizon = data.actualHorizon ? new Date(data.actualHorizon) : null;
-  let html = "";
-  for (const { date, lookup } of byDayOf(data)) {
-    let parts = "";
-    for (let i = 0; i < SLOTS_PER_DAY; i++) {
-      const s = lookup.get(i);
-      if (!s) { parts += `<div class="ms none" style="grid-column:${i + 1}"></div>`; continue; }
-      const cl = [s.allowed ? "ok" : "ng", s.estimated ? "est" : ""].join(" ");
-      const tip = `${hhmm(s.date)} ${s.allowed ? "可" : "不可"}` +
-        (s.estimated ? "（推定）" : "");
-      parts += `<button class="ms ${cl}" style="grid-column:${i + 1}" ` +
-        `data-i="${s.index}" ` + keysAttr(s) +
-        `title="${escapeAttr(tip)}"></button>`;
-    }
-    for (let h = 0; h < 24; h += 3) {
-      parts += `<div class="mini-h" style="grid-column:${h * 6 + 1}/span 18">${pad(h)}</div>`;
-    }
-    if (horizon && dayKey(horizon) === dayKey(date)) {
-      const col = Math.min(SLOTS_PER_DAY, slotIndex(horizon) + 1);
-      parts += `<div class="mini-hz" style="grid-column:${col + 1}"></div>`;
-    }
-    html += `<div class="mini-day"><div class="mini-head">${dayLabel(date)}</div>` +
-      `<div class="mini-tl">${parts}</div></div>`;
-  }
-  $("mini").innerHTML = html;
-  $("mini").querySelectorAll(".ms[data-i]").forEach((el) => {
-    el.addEventListener("click", () => jumpTo(Number(el.dataset.i)));
-  });
-}
-
+/* 絞り込みと日付ジャンプ。入航予定の最後まで出すと3万px を超え、
+   70vh の枠だと50画面ぶん流すことになる。全部を読ませる想定ではなく、
+   上端で直近を見て、絞り込みで窓を探し、日付で飛ぶ、という使い方をする */
 function drawFilter(data) {
-  $("tlfilter").innerHTML = [["all", "すべて"], ["ok", `${WORD.can}のみ`]]
+  const filters = [["all", "すべて"], ["ok", `${WORD.can}のみ`]]
     .map(([v, t]) => `<button type="button" class="chipbtn` +
       `${TLFILTER === v ? " active" : ""}" data-f="${v}">${t}</button>`).join("");
-  $("tlfilter").querySelectorAll(".chipbtn").forEach((el) => {
+
+  // 絞り込みで1枠も残らない日は drawTimeline が丸ごと飛ばすので、
+  // 飛べない日のチップは出さない
+  const onlyOk = TLFILTER === "ok";
+  const days = byDayOf(data).filter(({ lookup }) =>
+    !onlyOk || [...lookup.values()].some((s) => s.allowed));
+  const jumps = days.length < 2 ? "" :
+    `<span class="chipgap"></span>` + days.map(({ date }) =>
+      `<button type="button" class="chipbtn day" data-day="${dayKey(date)}">` +
+      `${dayLabel(date)}</button>`).join("");
+
+  $("tlfilter").innerHTML = filters + jumps;
+  $("tlfilter").querySelectorAll(".chipbtn[data-f]").forEach((el) => {
     el.addEventListener("click", () => {
       if (TLFILTER === el.dataset.f) return;
       TLFILTER = el.dataset.f;
@@ -259,17 +274,12 @@ function drawFilter(data) {
       wireHighlighting();
     });
   });
-}
-
-/* ミニバーから縦タイムラインの該当時刻へ飛ぶ */
-function jumpTo(index) {
-  const rows = [...$("timeline").querySelectorAll(".vrow[data-i]")];
-  if (!rows.length) return;
-  // 絞り込みで当の枠が消えていることがあるので、直後の枠へ寄せる
-  const el = rows.find((r) => Number(r.dataset.i) >= index) || rows[rows.length - 1];
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
-  el.classList.add("flash");
-  setTimeout(() => el.classList.remove("flash"), 900);
+  $("tlfilter").querySelectorAll(".chipbtn[data-day]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const head = $("timeline").querySelector(`[data-day="${cssEscape(el.dataset.day)}"]`);
+      if (head) head.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+  });
 }
 
 /* 連続する同一制約をまとめて帯にする */
@@ -330,8 +340,8 @@ function slotRow(s, row) {
     `<span class="vstat"><i class="vdot"></i>${label}</span></div>`;
 }
 
-/* ハイライトは data-keys を持つ要素を総なめするので、制約の無い枠には付けない。
-   336時間だと2000行を超え、可の行まで拾うと走査が無駄に倍増する */
+/* ハイライトの索引は data-keys を持つ要素から作るので、制約の無い枠には付けない。
+   入航予定の最後まで出すと1000行を超え、可の行まで拾うと索引が無駄に膨らむ */
 function keysAttr(s) {
   const keys = (s.blockers || []).map((b) => b.key).join("|");
   return keys ? `data-keys="${escapeAttr(keys)}" ` : "";
@@ -389,7 +399,7 @@ function drawTimeline(data) {
       const to = rowOf.get(r.end - 1);
       if (!from || !to) continue;
       const b = r.blocker;
-      const color = COLORS.get(b.key) || "#e5e7eb";
+      const color = COLORS.get(colorKey(date, b.key)) || "#e5e7eb";
       // 必要間隔は基準表による判定（vessel）にしかない。信号側は label のみ
       const f = runFacts(lookup, r);
       const label = b.kind === "vessel"
@@ -410,16 +420,28 @@ function drawTimeline(data) {
     // 時刻＋状態ぶんの幅しか持たず、行が左端に固まって見える
     const cols = `var(--w-time) var(--w-stat) ` +
       (lanes ? `repeat(${lanes}, minmax(90px, 1fr))` : `1fr`);
-    html += `<div class="vday-head">${dayLabel(date)}</div>` +
+    // data-day は日付チップの飛び先
+    html += `<div class="vday-head" data-day="${dayKey(date)}">${dayLabel(date)}</div>` +
       `<div class="vtl" style="grid-template-columns:${cols}">${parts}</div>`;
   }
 
   $("timeline").innerHTML = html
     ? `<div class="vscroll">${html}</div>`
     : `<p class="empty">${WORD.empty}「すべて」に戻すと理由を確認できます。</p>`;
-  $("timeline").querySelectorAll(".vrow[data-i]").forEach((el) => {
-    el.addEventListener("click", () => showDetail(Number(el.dataset.i), el));
-  });
+}
+
+/* 表示範囲は既定で入航予定の最後までとなり長さが可変なので、実際に何時から
+   何時までを描いたのかを出す。data.start/end は要求した範囲で、10分境界への
+   丸めぶん実際の行とずれるため、描いた行そのものから取る */
+function rangeBadge(data) {
+  const s = data.slots || [];
+  if (!s.length) return "";
+  const from = new Date(s[0].when);
+  const to = new Date(s[s.length - 1].when);
+  const hours = Math.round((to - from) / 36e5);
+  const span = hours >= 48 ? `${Math.floor(hours / 24)}日間` : `${hours}時間`;
+  return `<span class="badge range">${dayLabel(from)} ${hhmm(from)} 〜 ` +
+    `${dayLabel(to)} ${hhmm(to)}（${span}）</span>`;
 }
 
 function drawLegend(data) {
@@ -440,83 +462,53 @@ function drawLegend(data) {
   $("legend").innerHTML = html;
 }
 
-/* 何がどれだけ塞いでいるかの一覧 */
-function drawBlockerList(data) {
-  const agg = new Map();
-  for (const s of data.slots) {
-    if (s.allowed) continue;
-    for (const b of s.blockers || []) {
-      if (!agg.has(b.key)) {
-        agg.set(b.key, { b, count: 0, first: s.when, last: s.when,
-                         req: new Set(), role: new Set(), cell: new Set() });
-      }
-      const e = agg.get(b.key);
-      e.count++;
-      e.last = s.when;
-      // 同じ相手でも自船の時刻が前か後かで先船／後船が入れ替わり、基準表は
-      // 非対称なので必要間隔も変わる（帯の runFacts と同じ理由）。
-      // 最初の1件だけ見ると帯の表示と食い違う
-      if (b.required) e.req.add(b.required);
-      if (b.role) e.role.add(b.role);
-      if (b.cell) e.cell.add(b.cell);
-    }
-  }
-  if (!agg.size) {
-    $("blockers").hidden = false;
-    $("blockersBody").innerHTML =
-      `<p class="empty">この期間に判定を妨げる制約はありません。</p>`;
-    return;
-  }
-  const rows = [...agg.values()].sort((a, b) => b.count - a.count);
-  let html = `<table><thead><tr>
-      <th>制約</th><th>内容</th><th>影響区間</th><th>不可スロット</th></tr></thead><tbody>`;
-  for (const { b, count, first, last, req, role, cell } of rows) {
-    const color = COLORS.get(b.key) || "#e5e7eb";
-    const need = [...req].sort((x, y) => x - y).join("〜");
-    const what = b.kind === "vessel"
-      ? `${escapeHtml([...role].join("→"))} ${escapeHtml(b.sub || "")}　` +
-        `${hhmm(new Date(b.when))}` +
-        (need ? `　必要${need}分（基準表 ${escapeHtml([...cell].join("／"))}）` : "")
-      : escapeHtml(b.detail || "");
-    html += `<tr data-key="${escapeAttr(b.key)}">
-      <td><i class="chip" style="background:${color}"></i>${escapeHtml(b.label)}` +
-      (b.estimated ? "（推定）" : "") + `</td>
-      <td>${what}</td>
-      <td>${hhmm(new Date(first))}〜${hhmm(new Date(last))}</td>
-      <td>${count}</td></tr>`;
-  }
-  html += `</tbody></table>`;
-  $("blockersBody").innerHTML = html;
-  $("blockers").hidden = false;
+/* 帯と縦の行を相互にハイライトする。
+   セレクタを属性だけに緩めてあるので、描画側が data-key/data-keys を
+   付けてさえいれば結線のコードを足さなくてよい。
+   要素ごとに結線すると、入航予定の最後まで出したとき1000本を超える
+   リスナーになり、ホバーのたびに全文書を走査することになる。
+   #timeline へ一度だけ委譲し、key から要素を引く索引を描画後に作る
+   （mouseenter/mouseleave はバブルしないので mouseover/mouseout を使う）。 */
+function indexHighlights() {
+  HL = new Map();
+  const add = (k, el) => {
+    if (!HL.has(k)) HL.set(k, []);
+    HL.get(k).push(el);
+  };
+  const root = $("timeline");
+  root.querySelectorAll("[data-key]").forEach((el) => add(el.dataset.key, el));
+  root.querySelectorAll("[data-keys]").forEach((el) => {
+    (el.dataset.keys || "").split("|").filter(Boolean).forEach((k) => add(k, el));
+  });
 }
 
-/* 帯・一覧・ミニバー・縦の行を相互にハイライトする。
-   セレクタを属性だけに緩めてあるので、描画側が data-key/data-keys を
-   付けてさえいれば結線のコードを足さなくてよい */
+function setHi(key, on) {
+  (HL.get(key) || []).forEach((n) => n.classList.toggle("hi", on));
+}
+
+function keysOf(el) {
+  if (!el) return [];
+  if (el.dataset.key) return [el.dataset.key];
+  return (el.dataset.keys || "").split("|").filter(Boolean);
+}
+
 function wireHighlighting() {
-  const setHi = (key, on) => {
-    document.querySelectorAll(`[data-key="${cssEscape(key)}"]`)
-      .forEach((n) => n.classList.toggle("hi", on));
-    document.querySelectorAll("[data-keys]").forEach((n) => {
-      if ((n.dataset.keys || "").split("|").includes(key)) n.classList.toggle("hi", on);
-    });
-  };
-
-  document.querySelectorAll("[data-key]").forEach((el) => {
-    if (el.dataset.wired) return;              // 絞り込みの再描画で二重に付けない
-    el.dataset.wired = "1";
-    const key = el.dataset.key;
-    el.addEventListener("mouseenter", () => setHi(key, true));
-    el.addEventListener("mouseleave", () => setHi(key, false));
+  indexHighlights();
+  const root = $("timeline");
+  if (root.dataset.wired) return;              // 委譲なので一度張れば足りる
+  root.dataset.wired = "1";
+  const pick = (ev) => ev.target.closest("[data-key],[data-keys]");
+  root.addEventListener("mouseover", (ev) => {
+    const el = pick(ev);
+    if (el && !el.contains(ev.relatedTarget)) keysOf(el).forEach((k) => setHi(k, true));
   });
-
-  document.querySelectorAll("[data-keys]").forEach((el) => {
-    if (el.dataset.wired) return;
-    const keys = (el.dataset.keys || "").split("|").filter(Boolean);
-    if (!keys.length) return;
-    el.dataset.wired = "1";
-    el.addEventListener("mouseenter", () => keys.forEach((k) => setHi(k, true)));
-    el.addEventListener("mouseleave", () => keys.forEach((k) => setHi(k, false)));
+  root.addEventListener("mouseout", (ev) => {
+    const el = pick(ev);
+    if (el && !el.contains(ev.relatedTarget)) keysOf(el).forEach((k) => setHi(k, false));
+  });
+  root.addEventListener("click", (ev) => {
+    const row = ev.target.closest(".vrow[data-i]");
+    if (row) showDetail(Number(row.dataset.i), row);
   });
 }
 
@@ -677,6 +669,9 @@ function showDetail(index, el) {
 
   $("detailBody").innerHTML = html;
   $("detail").hidden = false;
+  // タイムラインは70vhの枠で数万px 流れるので、下まで送った状態で行を押すと
+  // このパネルは画面の外にある。nearest なら既に見えているときは動かない
+  $("detail").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 // ---------------------------------------------------------------- ユーティリティ

@@ -1,0 +1,154 @@
+"""/api/judge の契約。
+
+表示範囲の既定は「入航予定の最後まで」で、終端の決め方はこのエンドポイント
+にしかない。判定そのもの（judge/classify/categories）は test_domain.py が
+見ているので、ここは範囲の決定と応答の形だけを見る。
+
+外部サイトは叩かない。fetch をフィクスチャに差し替えて動かす。
+"""
+from __future__ import annotations
+
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from harbor import fetch, parse, server
+from harbor.models import Vessel
+
+FIXTURES = Path(__file__).parent / "fixtures"
+# 予定表の月日欄には年が無く、取得日を起点に推定する。フィクスチャは
+# 8/15 起点で作られているので、その日として読ませる
+REFERENCE = date(2025, 8, 15)
+
+
+def _page(name: str) -> fetch.Page:
+    text = (FIXTURES / name).read_text(encoding="utf-8")
+    return fetch.Page(url=f"file://{name}", text=text, fetched_at=time.time())
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setattr(fetch, "schedule", lambda **kw: _page("schedule_3.html"))
+    monkeypatch.setattr(fetch, "control", lambda **kw: _page("control.html"))
+    monkeypatch.setattr(
+        server, "_schedule",
+        lambda: (parse.parse_schedule(_page("schedule_3.html").text,
+                                      reference=REFERENCE), _page("schedule_3.html")),
+    )
+    return TestClient(server.api)
+
+
+@pytest.fixture
+def sched():
+    return parse.parse_schedule(
+        _page("schedule_3.html").text, reference=REFERENCE
+    ).vessels
+
+
+# 西水路は175m以上で管制船舶。基準表を引く interval 経路に入る
+CONTROLLED = {
+    "kind": "出港", "route": "西", "berth": "W78",
+    "loa": 199, "grossTons": 40000, "isTanker": False,
+    "start": "2025-08-15T04:00:00",
+}
+# 東水路は270m未満なので管制対象船舶。信号で判定する signal 経路に入る
+# （画面の初期値がこちらであることに注意）
+SUBJECT = {**CONTROLLED, "route": "東"}
+
+
+def _judge(client, body=None, **over):
+    res = client.post("/api/judge", json={**(body or CONTROLLED), **over})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_fixtures_cover_both_judgment_paths(client):
+    """以降の検証が想定どおりの経路を通っていることを先に固定する。"""
+    assert _judge(client)["mode"] == "interval"
+    assert _judge(client, SUBJECT)["mode"] == "signal"
+
+
+# ------------------------------------------------------------------ 表示範囲
+@pytest.mark.parametrize("body", [CONTROLLED, SUBJECT], ids=["interval", "signal"])
+def test_default_runs_to_last_scheduled_vessel(client, sched, body):
+    """既定は入航予定の最後まで。24時間で切ると9割の予定が画面から消える。"""
+    out = _judge(client, body)
+    assert datetime.fromisoformat(out["end"]) == max(v.when for v in sched)
+    assert len(out["slots"]) > 1000
+
+
+def test_explicit_hours_is_unchanged(client):
+    """時間指定は従来どおり。旧クライアントが送ってきても挙動が変わらない。"""
+    out = _judge(client, hours=24)
+    start = datetime.fromisoformat(out["start"])
+    assert datetime.fromisoformat(out["end"]) == start + timedelta(hours=24)
+    assert len(out["slots"]) == 145
+
+
+def test_explicit_null_matches_omitted(client):
+    assert _judge(client, hours=None)["end"] == _judge(client)["end"]
+
+
+# ------------------------------------------------- 終端が壊れた予定表への防御
+def _end_hours(sched, start, hours=None):
+    end, warns = server._judge_end(hours, sched, start)
+    return (end - start).total_seconds() / 3600, warns
+
+
+def test_empty_schedule_still_has_a_window():
+    start = datetime(2025, 8, 15, 4, 0)
+    hours, warns = _end_hours([], start)
+    assert hours == 24 and not warns
+
+
+def test_all_past_schedule_still_has_a_window():
+    start = datetime(2025, 8, 15, 4, 0)
+    old = [Vessel(name="x", when=datetime(2020, 1, 1), kind="入港",
+                  route="東", berth="W78", loa=100)]
+    hours, warns = _end_hours(old, start)
+    assert hours == 24 and not warns
+
+
+def test_year_ratchet_is_clamped_and_reported(sched):
+    """parse の年推定は片方向ラチェットで、1行の誤読で以降が1年先へずれる。
+
+    24時間固定のときは上限がその影響を封じていた。予定表の最後を終端に
+    する以上、ここで止めないと5万スロット・数十MBの応答になる。
+    """
+    start = datetime(2025, 8, 15, 4, 0)
+    bad = list(sched) + [
+        Vessel(name="BAD", when=start + timedelta(days=365), kind="入港",
+               route="東", berth="W78", loa=100)
+    ]
+    hours, warns = _end_hours(bad, start)
+    assert hours == server.MAX_HOURS
+    assert warns and "打ち切りました" in warns[0]
+
+
+# ------------------------------------------------------------------ 応答の形
+def test_blockers_carry_only_what_the_timeline_reads(client):
+    """制約一覧を消したので when/gap/cell/sub は誰も読まない。
+
+    checks[].cell は別物で、根拠パネルが今も使う。
+    """
+    out = _judge(client, hours=24)
+    blocked = [s for s in out["slots"] if s["blockers"]]
+    assert blocked, "不可スロットが1つも無いとこの検証にならない"
+    for s in blocked:
+        for b in s["blockers"]:
+            assert set(b) == {
+                "kind", "key", "label", "role", "required", "estimated", "detail"
+            }
+
+    checked = [s for s in out["slots"] if s["checks"]]
+    assert checked and all("cell" in c for s in checked for c in s["checks"])
+
+
+def test_large_response_is_gzipped(client):
+    res = client.post("/api/judge", json=CONTROLLED,
+                      headers={"Accept-Encoding": "gzip"})
+    assert res.status_code == 200
+    assert res.headers.get("content-encoding") == "gzip"

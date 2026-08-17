@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -62,6 +63,13 @@ async def lifespan(_app: FastAPI):
 
 
 api = FastAPI(title="名古屋港 管制判定", version="0.1.0", lifespan=lifespan)
+
+# 表示範囲の既定が「入航予定の最後まで」なので、判定結果の生JSONは1MBを超える
+# （実測 1237スロットで約1.1MB）。同じ船名と理由文が延々と並ぶため gzip が
+# よく効き、3%まで落ちる。api は APP_MOUNT_PATH 配下でも ASGI アプリとして
+# 呼ばれるので、ここに付ければマウントの有無を問わず効く（/static も同様）。
+# add_middleware は起動後には呼べないため、必ずこの位置で。
+api.add_middleware(GZipMiddleware, minimum_size=1000)
 
 ROUTES_BY_KIND = {
     "入港": ["東", "東北", "東西", "西", "西北"],
@@ -190,7 +198,46 @@ class JudgeRequest(BaseModel):
     isTanker: bool = False
     name: str = "(入力船)"
     start: Optional[str] = None
-    hours: float = 24.0
+    hours: Optional[float] = Field(
+        default=None,
+        description="表示範囲（時間）。省略または null なら入航予定の最後まで",
+    )
+
+
+MAX_HOURS = 336.0        # 14日。入力欄の max と揃える
+
+
+def _judge_end(
+    hours: Optional[float], sched: list[Vessel], start: datetime
+) -> tuple[datetime, list[str]]:
+    """表示範囲の終端を決める。戻り値は (終端, 警告)。
+
+    既定（hours=None）は入航予定の最後の船まで。24時間で切ると、その先に
+    並んでいる予定が「判定できない」のではなく ただ表示されない ことになり、
+    実データでは予定表にある船の9割が画面から消えていた。
+    """
+    if hours is not None:
+        end = start + timedelta(hours=hours)
+        return (end if end > start else start + timedelta(hours=24)), []
+
+    # 予定表の月日欄には年が無く、parse は「日付が巻き戻ったら翌年」で補う。
+    # これは片方向のラチェットなので（parse.py の while prev and day < prev）、
+    # 1行でも誤読すると prev ごと翌年に上がり、以降の全行が1年先へずれる。
+    # 24時間固定のときは上限がその影響を封じていたが、予定表の最後を終端に
+    # すると封じが外れて5万スロット・数十MBになる。打ち切りは黙って行わない
+    # ――クランプが効くこと自体が予定表を読めていない徴候だから。
+    warnings: list[str] = []
+    end = max((v.when for v in sched), default=start)
+    cap = start + timedelta(hours=MAX_HOURS)
+    if end > cap:
+        warnings.append(
+            f"入航予定の最終船が{(end - start).days}日先です。"
+            f"予定表の日付を正しく読めていない可能性があるため"
+            f"{int(MAX_HOURS / 24)}日で打ち切りました。"
+        )
+        end = cap
+    # 予定表が空、または全部過去でも end > start を必ず満たす
+    return (end if end > start else start + timedelta(hours=24)), warnings
 
 
 @api.post("/api/judge")
@@ -209,7 +256,7 @@ def do_judge(req: JudgeRequest) -> dict:
         # 空いている時間帯ほど手前が長く欠けるという逆の挙動になる。
         # 10分単位への丸め上げは judge.slots() が行う。
         start = datetime.now()
-    end = start + timedelta(hours=req.hours)
+    end, range_warnings = _judge_end(req.hours, sched, start)
 
     cand = Vessel(
         name=req.name, when=start, kind=req.kind, route=req.route,
@@ -227,7 +274,7 @@ def do_judge(req: JudgeRequest) -> dict:
         "unknown": cat.unknown,
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "warnings": list(res.warnings),
+        "warnings": list(res.warnings) + range_warnings,
         "slots": [],
         "mode": None,
         # 切替予定表の「船名が次の5分行へ押し出された」ことによる表示ずれ。
@@ -255,14 +302,10 @@ def do_judge(req: JudgeRequest) -> dict:
                         "kind": "vessel",
                         "key": f"{c.other.name}@{c.other.when.isoformat()}",
                         "label": c.other.name,
-                        "when": c.other.when.isoformat(),
                         "role": c.role,
                         "required": c.required,
-                        "gap": c.gap,
-                        "cell": c.cell,
                         "estimated": False,
                         "detail": c.describe(),
-                        "sub": f"{c.other.kind}/{c.other.route} {c.other.berth}",
                     } for c in v.blocking
                 ],
                 "checks": [
