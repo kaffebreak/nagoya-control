@@ -71,6 +71,44 @@ def test_fixtures_cover_both_judgment_paths(client):
     assert _judge(client, SUBJECT)["mode"] == "signal"
 
 
+# ------------------------------------------------------------- 航路のLOA制限
+def test_west_route_over_limit_rejected(client):
+    res = client.post("/api/judge", json={**CONTROLLED, "loa": 234})
+    assert res.status_code == 400
+
+
+def test_yatomi_east_route_rejected(client):
+    res = client.post(
+        "/api/judge", json={**CONTROLLED, "route": "東", "berth": "W-6", "loa": 100}
+    )
+    assert res.status_code == 400
+
+
+def test_yatomi_roro_exception_allowed(client):
+    res = client.post(
+        "/api/judge",
+        json={**CONTROLLED, "berth": "W-6", "loa": 265, "isRoro": True},
+    )
+    assert res.status_code == 200
+
+
+def test_nabeta_t1_under_300_ok(client):
+    res = client.post("/api/judge", json={**CONTROLLED, "berth": "T1", "loa": 299})
+    assert res.status_code == 200
+
+
+def test_nabeta_t1_exactly_300_rejected(client):
+    """300mは「未満」なのでちょうど300mは不可。"""
+    res = client.post("/api/judge", json={**CONTROLLED, "berth": "T1", "loa": 300})
+    assert res.status_code == 400
+
+
+def test_nabeta_t3_exactly_240_ok(client):
+    """240mは「以下」なのでちょうど240mは可。"""
+    res = client.post("/api/judge", json={**CONTROLLED, "berth": "T3", "loa": 240})
+    assert res.status_code == 200
+
+
 # ------------------------------------------------------------------ 表示範囲
 @pytest.mark.parametrize("body", [CONTROLLED, SUBJECT], ids=["interval", "signal"])
 def test_default_runs_to_last_scheduled_vessel(client, sched, body):

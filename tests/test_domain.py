@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from harbor import berths, categories, classify, judge, parse, table  # noqa: E402
+from harbor import berths, categories, classify, judge, parse, route_rules, table  # noqa: E402
 from harbor.models import Vessel  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -134,6 +134,39 @@ def test_unknown_berth_is_not_guessed():
     assert berths.area_of("ZZ9") == berths.UNKNOWN
     v = _v(kind="入港", route="東", berth="ZZ9")
     assert categories.row(v).unknown
+
+
+# ------------------------------------------------------------------ 航路制限
+def test_west_route_loa_limit():
+    assert route_rules.route_feasible("西", 233.0, "W78") is None
+    assert route_rules.route_feasible("西", 234.0, "W78") is not None
+
+
+def test_yatomi_east_route_always_infeasible():
+    assert route_rules.route_feasible("東", 100.0, "W-6") is not None
+    assert route_rules.route_feasible("東", 100.0, "W-7") is not None
+
+
+def test_yatomi_roro_exception():
+    assert route_rules.route_feasible("西", 265.0, "W-6", is_roro=True) is None
+    assert route_rules.route_feasible("西", 266.0, "W-6", is_roro=True) is not None
+    # RORO届けでも弥冨ふ頭以外は233m止まり
+    assert route_rules.route_feasible("西", 250.0, "W78", is_roro=True) is not None
+    # 弥冨ふ頭でもRORO届けが無ければ233m止まり
+    assert route_rules.route_feasible("西", 250.0, "W-6", is_roro=False) is not None
+
+
+def test_nabeta_t1_t2_under_300():
+    """300mは未満なのでちょうど300mは不可。"""
+    assert route_rules.route_feasible("西", 299.0, "T1") is None
+    assert route_rules.route_feasible("西", 300.0, "T-2") is not None
+    assert route_rules.route_feasible("東", 250.0, "T1") is not None
+
+
+def test_nabeta_t3_up_to_240():
+    """240mは以下なのでちょうど240mは可。"""
+    assert route_rules.route_feasible("西", 240.0, "T3") is None
+    assert route_rules.route_feasible("西", 241.0, "T-3") is not None
 
 
 # ------------------------------------------------------------------ 航路解読

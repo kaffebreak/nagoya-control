@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
-               signals, table)
+               route_rules, signals, table)
 from .models import Vessel
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
@@ -110,6 +110,11 @@ def cmd_signals(args) -> int:
 
 
 def cmd_judge(args) -> int:
+    infeasible = route_rules.route_feasible(args.route, args.loa, args.berth, args.roro)
+    if infeasible:
+        print(f"入力が不正です: {infeasible}")
+        return 1
+
     res = _load_schedule(args.offline)
     sched = res.vessels
     start = (datetime.fromisoformat(args.start) if args.start
@@ -197,6 +202,7 @@ def main(argv=None) -> int:
     s.add_argument("--loa", type=float, required=True, help="全長 m")
     s.add_argument("--gt", type=float, default=0.0, help="総トン数")
     s.add_argument("--tanker", action="store_true", help="油送船")
+    s.add_argument("--roro", action="store_true", help="RORO船（弥冨ふ頭の全長例外に使う）")
     s.add_argument("--name", default="(入力船)")
     s.add_argument("--start", help="ISO形式。既定は予定表の先頭")
     s.add_argument("--hours", type=float, default=12.0)

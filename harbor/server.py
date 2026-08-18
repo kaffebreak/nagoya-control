@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
-               signal_rules, signals, table as table_mod)
+               route_rules, signal_rules, signals, table as table_mod)
 from .models import FREE_GAP_MINUTES, Vessel
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -196,6 +196,7 @@ class JudgeRequest(BaseModel):
     loa: float
     grossTons: float = 0.0
     isTanker: bool = False
+    isRoro: bool = False
     name: str = "(入力船)"
     start: Optional[str] = None
     hours: Optional[float] = Field(
@@ -244,6 +245,9 @@ def _judge_end(
 def do_judge(req: JudgeRequest) -> dict:
     if req.kind not in ROUTES_BY_KIND:
         raise HTTPException(400, f"航行種別が不正です: {req.kind}")
+    infeasible = route_rules.route_feasible(req.route, req.loa, req.berth, req.isRoro)
+    if infeasible:
+        raise HTTPException(400, infeasible)
 
     res, _ = _schedule()
     sched = res.vessels

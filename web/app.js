@@ -114,6 +114,7 @@ async function onSubmit(ev) {
     loa: Number($("loa").value),
     grossTons: Number($("gt").value),
     isTanker: $("tanker").checked,
+    isRoro: $("roro").checked,
     hours: spanHours(),
   };
 
