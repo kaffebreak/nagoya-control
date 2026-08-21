@@ -251,24 +251,41 @@ def test_same_wharf_is_not_enough_for_a_free_move():
     assert berths.move_waterway_free("JS→BH2") is False
 
 
-def test_waterway_free_move_is_not_controlled():
-    """水路に進入しない移動は、油送船5千t以上でも管制船舶にならない。
+def test_waterway_free_move_is_exempt():
+    """水路に進入しない移動は、油送船5千t以上でも対象外。
 
     配乗データ 2026/01/16 BL→BW（潮見ふ頭の中、CS HANA、油送船 GT5,273t、
     全長109.6m）は管制を取っていない。同型のCS BREEZEは同じ諸元でも
     BW→S5（潮見→空見。北水路を通る）で管制を取っている。
+
+    管制船舶・管制対象船舶はどちらも「〜水路を航行する船舶にあっては」と
+    水路の航行を前提に定義されているので、水路に出ないならどちらでもない。
     """
     free = classify.classify(loa=109.6, gross_tons=5273, waterways=[], is_tanker=True)
-    assert not free.is_controlled
+    assert free.kind == classify.EXEMPT
     uses = classify.classify(loa=109.6, gross_tons=5273, waterways=["北"], is_tanker=True)
     assert uses.is_controlled
+
+
+def test_waterway_free_is_exempt_regardless_of_size():
+    """水路に出ない移動は寸法によらず対象外。管制対象船舶には落とさない。
+
+    管制対象船舶は「全長50m以上270m未満（総トン数500t未満を除く）」なので、
+    50m未満・500t未満が管制対象船舶になることはない。区分を取り違えると
+    server が信号表で SMALL ではなく SUBJECT を引き、予告信号のとき
+    通航可のところを不可と出してしまう。
+    """
+    for loa, gt in [(40, 180), (100, 400), (228.7, 30000)]:
+        cls = classify.classify(loa=loa, gross_tons=gt, waterways=[])
+        assert cls.kind == classify.EXEMPT, (loa, gt, cls)
+        assert not cls.is_subject
 
 
 def test_waterway_free_move_has_no_interval():
     v = _v(kind="移動", route=models.ROUTE_NONE, berth="D77→D6", loa=228.7)
     assert categories.row(v).free
     assert categories.col(v).free
-    assert not classify.classify_vessel(v).is_controlled
+    assert classify.classify_vessel(v).kind == classify.EXEMPT
 
 
 def test_move_routes_include_none():

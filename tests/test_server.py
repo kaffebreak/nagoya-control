@@ -212,6 +212,47 @@ def test_t1_200m_both_routes_ok(client, route):
     assert res.status_code == 200
 
 
+def test_face_crossing_move_rejects_route_none(client):
+    """面をまたぐ移動を航路「なし」で送ったら400。
+
+    D53→D77 は同じ金城ふ頭でも北航路側と金城水域側で面が違い、北水路に進入する
+    （実績7件が全て管制あり）。これを素通しにすると管制船舶が対象外へ落ち、
+    間隔規制を丸ごと飛ばしてしまう。画面は「なし」から外すが、debounce 中の
+    送信では素通りするのでサーバでも弾く。
+    """
+    res = client.post("/api/judge", json={
+        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "D53→D77", "loa": 200,
+    })
+    assert res.status_code == 400
+    assert "水路に進入" in res.json()["detail"]
+
+    ok = client.post("/api/judge", json={
+        **CONTROLLED, "kind": "移動", "route": "北", "berth": "D53→D77", "loa": 200,
+    })
+    assert ok.status_code == 200
+    assert ok.json()["vesselClass"] == "管制船舶"
+
+
+def test_waterway_free_move_accepts_route_none(client):
+    """同じ面どうしなら「なし」で通り、対象外として信号で判定される。"""
+    res = client.post("/api/judge", json={
+        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "BL→BW", "loa": 109.6,
+    })
+    assert res.status_code == 200
+    out = res.json()
+    assert out["vesselClass"] == "対象外"
+    assert out["mode"] == "signal"
+
+
+def test_unbacked_berth_pair_rejects_route_none(client):
+    """面の裏付けが無い岸壁で「なし」は断定できないので400（推測しない）。"""
+    res = client.post("/api/judge", json={
+        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "F14→D94", "loa": 200,
+    })
+    assert res.status_code == 400
+    assert "言い切れません" in res.json()["detail"]
+
+
 def test_t1_270m_west_only(client):
     """T1の270mは東の233m上限を超えるので西のみ（西は300m未満まで可）。"""
     east = client.post("/api/judge", json={**CONTROLLED, "route": "東", "berth": "T1", "loa": 270})

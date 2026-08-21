@@ -276,6 +276,27 @@ def do_judge(req: JudgeRequest) -> dict:
     if infeasible:
         raise HTTPException(400, infeasible)
 
+    # 港内移動は岸壁ペアだけで水路の要否が決まることがある。面をまたぐのに
+    # 航路「なし」で来たものを通すと、管制船舶が対象外へ落ちて間隔規制を丸ごと
+    # 飛ばしてしまう。画面は syncMoveRoute が「なし」から外すが、debounce 中に
+    # 送信されると素通りするので、航路のLOA制限と同じくここでも400で弾く。
+    # 裏付けが無い岸壁（None）も「進入しない」と断定はできないので通さない。
+    if req.route == ROUTE_NONE:
+        free = berths.move_waterway_free(berth)
+        if free is False:
+            raise HTTPException(
+                400,
+                f"{berth} は面をまたぐため管制水路に進入します。"
+                f"「{ROUTE_NONE}」ではなく実際の航路を選んでください",
+            )
+        if free is None:
+            raise HTTPException(
+                400,
+                f"{berth} は管制水路に進入しないと言い切れません（面の裏付けが"
+                f"無い岸壁、または「移動元→移動先」の形式ではありません）。"
+                f"実際の航路を選んでください",
+            )
+
     res, _ = _schedule()
     sched = res.vessels
     if req.start:
@@ -352,8 +373,9 @@ def do_judge(req: JudgeRequest) -> dict:
         return out
 
     # ---- 管制対象船舶・対象外: 信号で通航可否
-    # 対象外（全長50m未満又は総トン数500t未満）も禁止信号Xでは港長の指示が要るため、
-    # 「無制限」とはせず信号表を引く。
+    # 対象外（全長50m未満、総トン数500t未満、又はどの管制水路にも進入しない移動）も
+    # 禁止信号Xでは港長の指示が要るため、「無制限」とはせず信号表を引く。
+    # 水路に出ない移動は本来その信号すら関係ないが、安全側に倒してここでは引く。
     # ここで岸壁に要るのは「金城水域からの出航か」だけで、基準表の区分は要らない。
     # 未登録の岸壁は from_kinjo が False に倒れるが、金城水域にある岸壁は
     # data/berths.yaml に網羅されている（水域内にそれらの岸壁しか無い）ので、
