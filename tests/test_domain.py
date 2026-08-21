@@ -119,6 +119,11 @@ def test_pdf_worked_example(tbl):
     ("D78", berths.KINJO), ("D94", berths.KINJO), ("R3", berths.KINJO),
     ("D99", berths.TIMBER), ("U2", berths.UGISHI),
     ("D6", berths.WEST), ("T2", berths.WEST), ("V2", berths.WEST),
+    # 配乗データ（港内移動）に現れる岸壁
+    ("D52", berths.NORTH), ("D62", berths.NORTH),
+    ("G1", berths.EAST), ("J5", berths.EAST),
+    ("JT", berths.EAST), ("JS", berths.EAST),
+    ("S5", berths.NORTH),
 ])
 def test_berth_areas(berth, area):
     assert berths.area_of(berth) == area
@@ -128,6 +133,36 @@ def test_hyphenated_d_differs_from_two_digit():
     """D6（西側。旧W-6）と D56（北エリア。旧W56）は別岸壁。正規化しすぎない。"""
     assert berths.area_of("D6") == berths.WEST
     assert berths.area_of("D56") == berths.NORTH
+
+
+def test_kinjo_north_face_covers_d52_to_d62():
+    """金城ふ頭の北航路側は D52〜D62。D52 は配乗データの F13→D52 に現れる。
+
+    基準表の「金」は金城水域に面する D70〜D85 側だけを指すので、ここは north。
+    範囲外まで広げないこと（D63 は根拠が無いので推測しない）。
+    """
+    assert berths.area_of("D52") == berths.NORTH
+    assert berths.area_of("D62") == berths.NORTH
+    assert berths.area_of("D63") == berths.UNKNOWN
+
+
+def test_kitahama_berths_are_east():
+    """G1 J5 JT JS は北浜ふ頭で東水路側。
+
+    根拠: 配乗データで JS→BH2(潮見ふ頭) が EN（東水路→北水路）、BH2→JS が NE。
+    北浜どうしの移動（J5↔G1、JT→J5 等 8件）は全て管制なしで同一ふ頭。
+    """
+    for b in ("G1", "J5", "JT", "JS"):
+        assert berths.area_of(b) == berths.EAST, b
+
+
+def test_soramimi_s5_is_north_side():
+    """S5 は空見ふ頭。潮見ふ頭とは北水路で隔てられている。
+
+    根拠: BW(潮見)→S5 が N- で管制取得（CS BREEZE、油送船GT5273、LOA109.6m）。
+    同じ潮見ふ頭内の BL→BW は管制なしなので、S5 は潮見の外。
+    """
+    assert berths.area_of("S5") == berths.NORTH
 
 
 # ------------------------------------------------------ Wシリーズ→Dシリーズ読み替え

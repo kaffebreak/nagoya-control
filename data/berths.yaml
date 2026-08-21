@@ -58,9 +58,12 @@ rules:
     area: kinjo
     note: D90〜D94（凡例より。旧W90〜W94）
 
-  - pattern: '^D5[3-9]$'
+  - pattern: '^D(5\d|6[0-2])$'
     area: north
-    note: D53〜D59。実データで入港東北/出港北東のみ（旧W53〜W59）
+    note: >-
+      D52〜D62。金城ふ頭の北航路側の面（旧W53〜W59）。
+      物理的には金城ふ頭だが、基準表の「金」は金城水域に面する D70〜D85 側だけを指すので
+      ここは north。面をまたぐ D53→D77 等は北水路に進入する（実績7件が全て管制あり）。
 
   # --- F岸壁は東と北に分かれるため個別に指定する ---
   - pattern: '^F1[13]$'
@@ -75,8 +78,19 @@ rules:
     area: north
     note: F14 は入港西北で到達
 
+  - pattern: '^[GJ]\w+$'
+    area: east
+    note: >-
+      G1, J5, JT, JS は北浜ふ頭。実績で JS→BH2(潮見) が EN、BH2→JS が NE、
+      互いの移動は管制なし。
+
+  - pattern: '^S\d+$'
+    area: north
+    note: S5 は空見ふ頭。実績で BW(潮見)→S5 が N- で管制あり
+
   - pattern: '^BH\d+$'
     area: north
+    note: BH2 は潮見ふ頭
 
   - pattern: '^B\w+$'
     area: north
