@@ -145,7 +145,7 @@ def _move(v: Vessel, axis: str) -> Classified:
     if dst == berths.NORTH and src in berths.TIMBER_U_KIN:
         if axis == COL:
             return Classified(Category(G_MOVE, "木材・U岸・金⇒北"))
-        label = "木材⇒北" if src == berths.TIMBER else "U岸・金⇒北"
+        label = "木材⇒北" if src in berths.TIMBER_SIDE else "U岸・金⇒北"
         return Classified(Category(G_MOVE, label))
 
     if src == berths.NORTH and dst in berths.TIMBER_U_KIN:

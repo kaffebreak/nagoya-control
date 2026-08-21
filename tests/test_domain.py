@@ -311,6 +311,26 @@ def test_timber_and_ugishi_merge_on_column_axis():
     assert str(categories.col(u).category) == "港内移動「木材・U岸・金⇒北」"
 
 
+def test_yatomi_counts_as_timber_for_moves():
+    """弥冨ふ頭（D6/D7）は基準表の「木材」に含まれる。
+
+    凡例の「木材 : D98,99以西の岸壁」は地理的な範囲なので、木材ふ頭より西の
+    弥冨・鍋田も木材として扱う。配乗データでは弥冨↔北エリアが12件あり
+    （D7→C5 西北、I6→D6 北西 など）全件が管制を取っている。
+    ここが unknown だと /api/judge がこの12件に答えられない。
+    """
+    out = _v(kind="移動", route="西北", berth="D7→C5", loa=199.9)
+    assert str(categories.row(out).category) == "港内移動「木材⇒北」"
+    assert str(categories.col(out).category) == "港内移動「木材・U岸・金⇒北」"
+
+    back = _v(kind="移動", route="北西", berth="I6→D6", loa=199.9)
+    assert str(categories.row(back).category) == "港内移動「北⇒木材・U岸・金」"
+
+    # 鍋田ふ頭も同じ west エリアなので同じ扱いになる
+    nabeta = _v(kind="移動", route="西北", berth="T2→D57", loa=199.9)
+    assert str(categories.row(nabeta).category) == "港内移動「木材⇒北」"
+
+
 # ------------------------------------------------------------------ 船舶区分
 def test_controlled_thresholds():
     # 東水路は270m以上

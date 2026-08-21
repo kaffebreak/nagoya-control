@@ -44,7 +44,10 @@ rules:
   # --- D岸壁: 1桁だった旧W-6/W-7と、2桁のD53等は別物なので先に1桁を処理する ---
   - pattern: '^D\d$'
     area: west
-    note: 旧W-6, W-7（現D6, D7）。2桁のD53等とは別岸壁
+    note: >-
+      弥冨ふ頭。旧W-6, W-7（現D6, D7）。2桁のD53等とは別岸壁。
+      基準表の凡例「木材 : D98,99以西の岸壁」は地理的な範囲なので、
+      港内移動では west も「木材」として扱う（berths.TIMBER_SIDE）。
 
   - pattern: '^D9[89]$'
     area: timber
@@ -104,4 +107,4 @@ rules:
 
   - pattern: '^[TV]\d+$'
     area: west
-    note: T2, T3, V2（旧T-2, T-3, V-2）
+    note: 鍋田ふ頭 T2, T3 ほか（旧T-2, T-3, V-2）。west の扱いは D6/D7 と同じ

@@ -24,8 +24,12 @@ UGISHI = "ugishi"
 WEST = "west"
 UNKNOWN = "unknown"
 
+# 基準表の凡例「木材 : D98,99以西の岸壁」に当たるエリア。
+# これは地理的な範囲なので、木材ふ頭そのもの（D98,99）だけでなく、
+# さらに西の弥冨ふ頭（D6/D7）・鍋田ふ頭（T1〜T3）も「木材」として扱う。
+TIMBER_SIDE = frozenset({TIMBER, WEST})
 # 基準表で「木材・U岸・金」としてひとまとめに扱われるエリア
-TIMBER_U_KIN = frozenset({TIMBER, UGISHI, KINJO})
+TIMBER_U_KIN = TIMBER_SIDE | {UGISHI, KINJO}
 # 東水路側として扱うエリア
 EASTSIDE = frozenset({EAST, EAST_LK})
 
