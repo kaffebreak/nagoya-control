@@ -142,9 +142,12 @@ def test_west_route_loa_limit():
     assert route_rules.route_feasible("西", 234.0, "W78") is not None
 
 
-def test_yatomi_east_route_always_infeasible():
-    assert route_rules.route_feasible("東", 100.0, "W-6") is not None
-    assert route_rules.route_feasible("東", 100.0, "W-7") is not None
+def test_east_route_capped_at_233_for_restricted_berths():
+    """弥冨・鍋田は東航路も使えるが、233m超では西航路のみになる。"""
+    assert route_rules.route_feasible("東", 233.0, "W-6") is None
+    assert route_rules.route_feasible("東", 234.0, "W-6") is not None
+    assert route_rules.route_feasible("東", 233.0, "W-7") is None
+    assert route_rules.route_feasible("東", 234.0, "W-7") is not None
 
 
 def test_yatomi_roro_exception():
@@ -157,7 +160,7 @@ def test_yatomi_roro_exception():
 
 
 def test_nabeta_t1_t2_under_300():
-    """300mは未満なのでちょうど300mは不可。"""
+    """西は300m未満（ちょうど300mは不可）。東は233m超で不可。"""
     assert route_rules.route_feasible("西", 299.0, "T1") is None
     assert route_rules.route_feasible("西", 300.0, "T-2") is not None
     assert route_rules.route_feasible("東", 250.0, "T1") is not None
@@ -167,6 +170,21 @@ def test_nabeta_t3_up_to_240():
     """240mは以下なのでちょうど240mは可。"""
     assert route_rules.route_feasible("西", 240.0, "T3") is None
     assert route_rules.route_feasible("西", 241.0, "T-3") is not None
+
+
+def test_w94_and_t1_examples_from_user():
+    """ユーザー提供の具体例。W94は特例なしの「普通の岸壁」、T1は特例岸壁。"""
+    # W94（金城・普通の岸壁）: 200mは東西とも可、270mは東のみ（西は233m超で不可）
+    assert route_rules.route_feasible("東", 200.0, "W94") is None
+    assert route_rules.route_feasible("西", 200.0, "W94") is None
+    assert route_rules.route_feasible("東", 270.0, "W94") is None
+    assert route_rules.route_feasible("西", 270.0, "W94") is not None
+
+    # T1（鍋田・特例岸壁）: 200mは東西とも可、270mは西のみ（東は233m超で不可）
+    assert route_rules.route_feasible("東", 200.0, "T1") is None
+    assert route_rules.route_feasible("西", 200.0, "T1") is None
+    assert route_rules.route_feasible("東", 270.0, "T1") is not None
+    assert route_rules.route_feasible("西", 270.0, "T1") is None
 
 
 # ------------------------------------------------------------------ 航路解読

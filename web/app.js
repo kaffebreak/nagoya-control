@@ -278,7 +278,14 @@ function drawFilter(data) {
   $("tlfilter").querySelectorAll(".chipbtn[data-day]").forEach((el) => {
     el.addEventListener("click", () => {
       const head = $("timeline").querySelector(`[data-day="${cssEscape(el.dataset.day)}"]`);
-      if (head) head.scrollIntoView({ block: "start", behavior: "smooth" });
+      const scroller = $("timeline").querySelector(".vscroll");
+      if (!head || !scroller) return;
+      // .vday-head は position:sticky なので scrollIntoView に任せると、
+      // stuck状態を経由した見出しへ戻る（過去日へジャンプする）ときだけ
+      // 距離0と誤判定されて動かないことがある。差分を自分で計算して
+      // scrollTo するとどちら向きでも正しく動く
+      const delta = head.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: "smooth" });
     });
   });
 }

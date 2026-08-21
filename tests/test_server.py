@@ -77,9 +77,16 @@ def test_west_route_over_limit_rejected(client):
     assert res.status_code == 400
 
 
-def test_yatomi_east_route_rejected(client):
+def test_yatomi_east_route_under_233_allowed(client):
     res = client.post(
         "/api/judge", json={**CONTROLLED, "route": "東", "berth": "W-6", "loa": 100}
+    )
+    assert res.status_code == 200
+
+
+def test_yatomi_east_route_over_233_rejected(client):
+    res = client.post(
+        "/api/judge", json={**CONTROLLED, "route": "東", "berth": "W-6", "loa": 234}
     )
     assert res.status_code == 400
 
@@ -107,6 +114,36 @@ def test_nabeta_t3_exactly_240_ok(client):
     """240mは「以下」なのでちょうど240mは可。"""
     res = client.post("/api/judge", json={**CONTROLLED, "berth": "T3", "loa": 240})
     assert res.status_code == 200
+
+
+@pytest.mark.parametrize("route", ["東", "西"])
+def test_w94_200m_both_routes_ok(client, route):
+    """W94は特例なしの普通の岸壁。200mなら東西どちらでも入航できる。"""
+    res = client.post("/api/judge", json={**CONTROLLED, "route": route, "berth": "W94", "loa": 200})
+    assert res.status_code == 200
+
+
+def test_w94_270m_east_only(client):
+    """W94の270mは西の233m上限を超えるので東のみ。"""
+    east = client.post("/api/judge", json={**CONTROLLED, "route": "東", "berth": "W94", "loa": 270})
+    west = client.post("/api/judge", json={**CONTROLLED, "route": "西", "berth": "W94", "loa": 270})
+    assert east.status_code == 200
+    assert west.status_code == 400
+
+
+@pytest.mark.parametrize("route", ["東", "西"])
+def test_t1_200m_both_routes_ok(client, route):
+    """T1（鍋田）も200mなら東西どちらでも入航できる。"""
+    res = client.post("/api/judge", json={**CONTROLLED, "route": route, "berth": "T1", "loa": 200})
+    assert res.status_code == 200
+
+
+def test_t1_270m_west_only(client):
+    """T1の270mは東の233m上限を超えるので西のみ（西は300m未満まで可）。"""
+    east = client.post("/api/judge", json={**CONTROLLED, "route": "東", "berth": "T1", "loa": 270})
+    west = client.post("/api/judge", json={**CONTROLLED, "route": "西", "berth": "T1", "loa": 270})
+    assert east.status_code == 400
+    assert west.status_code == 200
 
 
 # ------------------------------------------------------------------ 表示範囲
