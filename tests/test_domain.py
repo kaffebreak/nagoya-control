@@ -253,6 +253,32 @@ def test_nabeta_t3_up_to_240():
     assert route_rules.route_feasible("西", 241.0, "T3") is not None
 
 
+def test_move_berths_are_split_before_matching():
+    """港内移動の "D57→D7" は区間に割ってから特例岸壁と突き合わせる。
+
+    矢印付きの文字列に normalize を掛けるとどの特例にも一致せず、
+    弥冨・鍋田の制限が素通りしてしまう。
+    """
+    assert route_rules._target_berths("D57→D7") == ("D57", "D7")
+    assert route_rules._target_berths("D78") == ("D78",)
+    assert route_rules._target_berths("I5→I5") == ("I5",)   # 同一岸壁は1つに畳む
+    # 弥冨が絡む移動では東航路233m超が弾かれる
+    assert route_rules.route_feasible("東北", 300.0, "D7→C5") is not None
+    assert route_rules.route_feasible("東北", 233.0, "D7→C5") is None
+
+
+def test_move_west_limit_uses_the_permissive_end():
+    """西航路の特例は岸壁に付くので、移動では緩いほうの端で判定する。
+
+    I6→D6 のRORO250mは、西航路側にあるのが弥冨のD6（265mまで可）なので通す。
+    北エリアのI6に一般制限233mを当てて弾いてはいけない。
+    """
+    assert route_rules.route_feasible("北西", 250.0, "I6→D6", is_roro=True) is None
+    assert route_rules.route_feasible("北西", 266.0, "I6→D6", is_roro=True) is not None
+    # RORO届けが無ければ弥冨でも233m止まり
+    assert route_rules.route_feasible("北西", 250.0, "I6→D6") is not None
+
+
 def test_w94_and_t1_examples_from_user():
     """ユーザー提供の具体例。D94（旧W94）は特例なしの「普通の岸壁」、T1は特例岸壁。"""
     # D94（金城・普通の岸壁）: 200mは東西とも可、270mは東のみ（西は233m超で不可）

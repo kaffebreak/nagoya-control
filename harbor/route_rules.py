@@ -49,20 +49,41 @@ def _limit_clause(limit: float, inclusive: bool) -> str:
     return f"全長{limit:.0f}m{'以下' if inclusive else '未満'}の船舶のみ"
 
 
+def _target_berths(berth: str) -> tuple[str, ...]:
+    """制限を当てる岸壁。港内移動は移動元・移動先の両方が対象になる。
+
+    normalize() を "D57→D7" のような矢印付きの文字列にそのまま掛けると
+    どの特例岸壁にも一致せず制限が素通りしてしまうので、必ず区間に割る。
+    """
+    src, dst = berths.split_berth(berth)
+    out: list[str] = []
+    for part in (src, dst):
+        norm = berths.normalize(part)
+        if norm and norm not in out:
+            out.append(norm)
+    return tuple(out)
+
+
 def route_feasible(route: str, loa: float, berth: str, is_roro: bool = False) -> Optional[str]:
     """航路がLOA・岸壁に対して物理的に成立するか。不可なら理由文字列、可なら None。"""
     legs = [c for c in route if c in "東西北"]
-    norm = berths.normalize(berth)
 
+    targets = _target_berths(berth)
+
+    # 西航路の特例（弥冨のRORO265m、鍋田の300m未満など）はその岸壁に付くので、
+    # 港内移動では両端のうち一方でも通せるなら可とする。
+    # 例 I6→D6 のRORO250mは、西航路側にあるのが弥冨のD6なので通す。
     if "西" in legs:
-        limit, inclusive = _west_limit(norm, is_roro)
-        if not (loa <= limit if inclusive else loa < limit):
-            return f"西航路は{_limit_clause(limit, inclusive)}航行できます（全長{loa:.0f}m）"
+        limits = [_west_limit(n, is_roro) for n in targets]
+        if not any(loa <= lim if inc else loa < lim for lim, inc in limits):
+            lim, inc = max(limits, key=lambda li: (li[0], li[1]))
+            return f"西航路は{_limit_clause(lim, inc)}航行できます（全長{loa:.0f}m）"
 
-    if "東" in legs and norm in RESTRICTED_BERTHS and loa > WEST_ROUTE_MAX_LOA:
-        return (
-            f"この岸壁への東航路は{_limit_clause(WEST_ROUTE_MAX_LOA, True)}利用できます"
-            f"（全長{loa:.0f}m）。これを超える場合は西航路を使ってください"
-        )
+    for norm in targets:
+        if "東" in legs and norm in RESTRICTED_BERTHS and loa > WEST_ROUTE_MAX_LOA:
+            return (
+                f"{norm} への東航路は{_limit_clause(WEST_ROUTE_MAX_LOA, True)}利用できます"
+                f"（全長{loa:.0f}m）。これを超える場合は西航路を使ってください"
+            )
 
     return None

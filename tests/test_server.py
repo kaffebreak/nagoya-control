@@ -73,21 +73,44 @@ def test_fixtures_cover_both_judgment_paths(client):
 
 # ------------------------------------------------------------------ 入力検証
 def test_route_must_match_kind(client):
-    """移動の航路は北のみ。素通しにすると航路のLOA制限がどちらも効かなくなる。"""
+    """種別ごとに取りうる航路は決まっている。「東西」は入港専用。"""
     res = client.post(
         "/api/judge",
-        json={**CONTROLLED, "kind": "移動", "route": "東", "berth": "D6→D7", "loa": 300},
+        json={**CONTROLLED, "kind": "移動", "route": "東西", "berth": "D6→D7", "loa": 200},
     )
     assert res.status_code == 400
     assert "航路が不正" in res.json()["detail"]
 
 
-def test_valid_move_is_accepted(client):
+@pytest.mark.parametrize("route", ["北", "東", "東北", "北東", "西北", "北西"])
+def test_all_move_routes_are_accepted(client, route):
+    """港内移動は北だけではない。配乗データに 北・北西・西北・東北・北東 が出る。"""
     res = client.post(
         "/api/judge",
-        json={**CONTROLLED, "kind": "移動", "route": "北", "berth": "D53→C5", "loa": 199},
+        json={**CONTROLLED, "kind": "移動", "route": route,
+              "berth": "D53→C5", "loa": 199},
     )
-    assert res.status_code == 200
+    assert res.status_code == 200, res.text
+
+
+def test_move_loa_limit_applies_to_both_ends(client):
+    """矢印付きの岸壁でも特例岸壁の制限が効く。
+
+    route_feasible が "D6→D7" をそのまま normalize すると弥冨に一致せず、
+    東航路233m超が素通りしてしまう。区間に割って判定していることの確認。
+    """
+    over = client.post(
+        "/api/judge",
+        json={**CONTROLLED, "kind": "移動", "route": "東", "berth": "D6→D7", "loa": 300},
+    )
+    assert over.status_code == 400
+    assert "東航路" in over.json()["detail"]
+
+    ok = client.post(
+        "/api/judge",
+        json={**CONTROLLED, "kind": "移動", "route": "東", "berth": "D6→D7", "loa": 233},
+    )
+    assert ok.status_code == 200
 
 
 # ------------------------------------------------------------- 航路のLOA制限
