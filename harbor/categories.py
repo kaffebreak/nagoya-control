@@ -136,6 +136,12 @@ def _move(v: Vessel, axis: str) -> Classified:
     if src == berths.UNKNOWN or dst == berths.UNKNOWN:
         return _unknown(f"岸壁 {v.berth!r} のエリアが未登録です")
 
+    # どの管制水路にも進入しない移動は間隔規制を受けない。
+    # 同じふ頭の面どうし（北浜ふ頭の中、東海元浜ふ頭の中 など）と、
+    # 双方が金城水域に面する場合（弥冨ふ頭↔金城ふ頭の金城水域側 など）。
+    if berths.move_waterway_free(v.berth):
+        return Classified(None, reason="どの管制水路にも進入しないため間隔規制なし")
+
     # 北エリア内の移動は間隔規制を受けない。
     # 根拠: 08/22 06:00 に D57→I6 の移動と入港東北 I6 が同時刻で成立、
     #       08/18 17:00 も C5→D77 と出港北東 D59 が同時刻で成立している。

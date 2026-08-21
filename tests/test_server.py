@@ -93,6 +93,38 @@ def test_all_move_routes_are_accepted(client, route):
     assert res.status_code == 200, res.text
 
 
+# -------------------------------------------------- 水路に進入しない港内移動
+@pytest.mark.parametrize("berth,free,route", [
+    ("D77→D6", True, "なし"),      # 金城水域側 → 弥冨ふ頭。双方が金城水域に面する
+    ("J5→G1", True, "なし"),       # 北浜ふ頭の中
+    ("D53→D77", False, None),      # 同じ金城ふ頭でも面が違うので水路に出る
+    ("F6→C5", None, None),         # F6 は面の裏付けが無いので判定しない
+])
+def test_move_route_endpoint(client, berth, free, route):
+    res = client.get("/api/move-route", params={"berth": berth})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["waterwayFree"] is free
+    assert body["route"] == route
+
+
+def test_move_route_endpoint_normalizes_legacy_notation(client):
+    """入航予定由来のW表記・ハイフン付きでも引ける。"""
+    body = client.get("/api/move-route", params={"berth": "C-5→W77"}).json()
+    assert body["berth"] == "C5→D77"
+
+
+def test_waterway_free_move_is_judged_without_interval(client):
+    """航路「なし」の移動は油送船5千t以上でも管制船舶にならず、信号側で判定する。"""
+    res = client.post(
+        "/api/judge",
+        json={**CONTROLLED, "kind": "移動", "route": "なし", "berth": "BL→BW",
+              "loa": 109.6, "grossTons": 5273, "isTanker": True},
+    )
+    assert res.status_code == 200
+    assert res.json()["mode"] == "signal"
+
+
 def test_move_loa_limit_applies_to_both_ends(client):
     """矢印付きの岸壁でも特例岸壁の制限が効く。
 

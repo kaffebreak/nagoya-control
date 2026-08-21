@@ -66,6 +66,15 @@ def classify(
 ) -> VesselClass:
     ways = [w for w in waterways if w in _THRESHOLD]
 
+    # どの管制水路にも進入しない移動（同じふ頭の中、金城水域の中など）。
+    # 油送船5千t以上の規定も水路への進入が前提なので、ここでは効かない。
+    # 根拠: 配乗データ 2026/01/16 BL→BW（潮見ふ頭内、CS HANA、油送船 GT5,273t、
+    # 全長109.6m）は管制を取っていない。同型のCS BREEZEは同じ油送船・同じ全長でも
+    # BW→S5（潮見ふ頭→空見ふ頭。北水路を通る）で管制を取っており、
+    # 水路に出るかどうかで割れている。
+    if not ways:
+        return VesselClass(SUBJECT, "管制水路に進入しない")
+
     if is_tanker and gross_tons >= GT_TANKER:
         return VesselClass(
             CONTROLLED, f"油送船で総トン数{gross_tons:,.0f}t（5千t以上）"

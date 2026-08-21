@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
                route_rules, signal_rules, signals, table as table_mod)
-from .models import FREE_GAP_MINUTES, ROUTES_BY_KIND, Vessel
+from .models import FREE_GAP_MINUTES, ROUTE_NONE, ROUTES_BY_KIND, Vessel
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 log = logging.getLogger("harbor")
@@ -110,6 +110,29 @@ def meta() -> dict:
         "signalCodes": signal_rules.ALL_CODES,
         "signalNames": signal_rules.SIGNAL_JP,
         "stations": list(signals.STATION_WATERWAY),
+    }
+
+
+@api.get("/api/move-route")
+def move_route(berth: str = "") -> dict:
+    """港内移動の岸壁ペアが管制水路に進入するかを返す。対象船フォームが引く。
+
+    waterwayFree が true なら航路は「なし」で確定するので、画面はそれを既定に選ぶ。
+    null は面の裏付けが無い岸壁で、推測せず利用者に選ばせる。
+    """
+    free = berths.move_waterway_free(berth)
+    src, dst = berths.split_berth(berth)
+    return {
+        "berth": berths.canonical_berth(berth),
+        "waterwayFree": free,
+        "route": ROUTE_NONE if free else None,
+        "faces": [berths.face_of(src), berths.face_of(dst)],
+        "reason": (
+            "同じふ頭の面どうし、または双方が金城水域に面するため水路に進入しません"
+            if free else
+            "面の裏付けが無いため判定できません" if free is None else
+            "面をまたぐため水路に進入します"
+        ),
     }
 
 

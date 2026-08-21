@@ -18,6 +18,14 @@
 #   ugishi   U岸（U1〜U7）
 #   west     西側その他（非金城）
 #
+# face は「ふ頭のどの面（水域に面する側）か」。area とは別の軸で、
+# 港内移動で水路に進入するかどうかの判定に使う。
+#   ・face が同じ岸壁どうしの移動は水路に進入しない
+#   ・faces_kinjo: true どうしの移動も水路に進入しない（金城水域は閉じた水域）
+# 東・西・北の水路は細長いので、同じ水路に面していても離れていれば通航する
+# （例 北浜ふ頭→潮見ふ頭 はどちらも東水路に面するが実績は EN）。
+# face を書かない岸壁は判定を保留し、利用者に航路を選ばせる（推測しない）。
+#
 # 出典: 基準表の凡例 ―
 #   木材 : D98,99以西の岸壁
 #   金   : D70〜D85, D90〜D94, R1〜R3（金城水域の岸壁）
@@ -27,23 +35,31 @@
 rules:
   - pattern: '^TS\d+$'
     area: ts
+    face: 飛島
+    faces_kinjo: true
     note: TS1, TS2
 
   - pattern: '^[LK]\d+$'
     area: east_lk
+    face: LK岸壁
     note: L,K岸壁（油送船バース）。実データでは全て純東水路
 
   - pattern: '^U[1-7]$'
     area: ugishi
+    face: U岸
     note: U1〜U7（凡例より）
 
   - pattern: '^R[1-3]$'
     area: kinjo
+    face: 飛島金城水域側
+    faces_kinjo: true
     note: R1〜R3 金城水域（凡例より）
 
   # --- D岸壁: 1桁だった旧W-6/W-7と、2桁のD53等は別物なので先に1桁を処理する ---
   - pattern: '^D\d$'
     area: west
+    face: 弥冨
+    faces_kinjo: true
     note: >-
       弥冨ふ頭。旧W-6, W-7（現D6, D7）。2桁のD53等とは別岸壁。
       基準表の凡例「木材 : D98,99以西の岸壁」は地理的な範囲なので、
@@ -51,18 +67,24 @@ rules:
 
   - pattern: '^D9[89]$'
     area: timber
+    face: 飛島木材側
     note: D98,99以西（凡例より。旧W98,99）
 
   - pattern: '^D(7\d|8[0-5])$'
     area: kinjo
+    face: 金城水域側
+    faces_kinjo: true
     note: D70〜D85（凡例より。旧W70〜W85）
 
   - pattern: '^D9[0-4]$'
     area: kinjo
+    face: 金城水域側
+    faces_kinjo: true
     note: D90〜D94（凡例より。旧W90〜W94）
 
   - pattern: '^D(5\d|6[0-2])$'
     area: north
+    face: 金城北航路側
     note: >-
       D52〜D62。金城ふ頭の北航路側の面（旧W53〜W59）。
       物理的には金城ふ頭だが、基準表の「金」は金城水域に面する D70〜D85 側だけを指すので
@@ -71,6 +93,7 @@ rules:
   # --- F岸壁は東と北に分かれるため個別に指定する ---
   - pattern: '^F1[13]$'
     area: east
+    face: 東海元浜
     note: F11,F13 は純東水路（299〜329mの大型ばら積み船）
 
   - pattern: '^F[68]$'
@@ -79,32 +102,44 @@ rules:
 
   - pattern: '^F14$'
     area: north
+    face: 東海元浜
     note: F14 は入港西北で到達
 
   - pattern: '^[GJ]\w+$'
     area: east
+    face: 北浜
     note: >-
       G1, J5, JT, JS は北浜ふ頭。実績で JS→BH2(潮見) が EN、BH2→JS が NE、
       互いの移動は管制なし。
 
   - pattern: '^S\d+$'
     area: north
+    face: 空見
     note: S5 は空見ふ頭。実績で BW(潮見)→S5 が N- で管制あり
 
   - pattern: '^BH\d+$'
     area: north
+    face: 潮見
     note: BH2 は潮見ふ頭
 
   - pattern: '^B\w+$'
     area: north
+    face: 潮見
     note: BW 等（旧B-W）
 
   - pattern: '^C\d+$'
     area: north
+    face: 新宝
 
   - pattern: '^I\d+$'
     area: north
+    face: 新宝
 
-  - pattern: '^[TV]\d+$'
+  - pattern: '^T\d+$'
     area: west
-    note: 鍋田ふ頭 T2, T3 ほか（旧T-2, T-3, V-2）。west の扱いは D6/D7 と同じ
+    face: 鍋田
+    note: 鍋田ふ頭 T1〜T3（旧T-2, T-3）。west の扱いは D6/D7 と同じ
+
+  - pattern: '^V\d+$'
+    area: west
+    note: V2（旧V-2）。どのふ頭かの裏付けが無いので face は付けない

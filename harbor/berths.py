@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Optional
 
 import yaml
 
@@ -44,6 +45,8 @@ JP = {
 class Rule:
     pattern: re.Pattern
     area: str
+    face: str = ""            # ふ頭のどの面（水域に面する側）か。空なら不明
+    faces_kinjo: bool = False  # 金城水域に面しているか
     note: str = ""
 
 
@@ -51,9 +54,23 @@ class Rule:
 def _rules() -> tuple[Rule, ...]:
     doc = yaml.safe_load(DATA.read_text(encoding="utf-8"))
     return tuple(
-        Rule(re.compile(r["pattern"]), r["area"], r.get("note", ""))
+        Rule(
+            re.compile(r["pattern"]), r["area"],
+            r.get("face", ""), bool(r.get("faces_kinjo", False)),
+            r.get("note", ""),
+        )
         for r in doc["rules"]
     )
+
+
+def _match(berth: str) -> Optional[Rule]:
+    s = normalize(berth)
+    if not s:
+        return None
+    for rule in _rules():
+        if rule.pattern.match(s):
+            return rule
+    return None
 
 
 # 入航予定データは今も "W" 表記で届くが、社内表記は "D" に統一した
@@ -113,13 +130,47 @@ def canonical_berth(raw: str) -> str:
 
 def area_of(berth: str) -> str:
     """岸壁のエリアを返す。判らなければ UNKNOWN。"""
-    s = normalize(berth)
-    if not s:
-        return UNKNOWN
-    for rule in _rules():
-        if rule.pattern.match(s):
-            return rule.area
-    return UNKNOWN
+    rule = _match(berth)
+    return rule.area if rule else UNKNOWN
+
+
+def face_of(berth: str) -> str:
+    """岸壁が面している側（ふ頭の面）。裏付けが無ければ空文字。"""
+    rule = _match(berth)
+    return rule.face if rule else ""
+
+
+def faces_kinjo(berth: str) -> bool:
+    """金城水域に面しているか。"""
+    rule = _match(berth)
+    return bool(rule and rule.faces_kinjo)
+
+
+def move_waterway_free(berth: str) -> Optional[bool]:
+    """港内移動が管制水路（東・西・北水路）に進入しないと言い切れるか。
+
+    True  … 進入しない。同じ面どうし、または双方が金城水域に面する場合
+    False … 進入する
+    None  … 面の裏付けが無いので判定しない（推測せず利用者に選ばせる）
+
+    東・西・北の水路は細長いので、同じ水路に面していても離れていれば通航する
+    （北浜ふ頭→潮見ふ頭 はどちらも東水路に面するが実績は東北）。
+    一方で金城水域は閉じた水域なので、面していれば水路を通らず行き来できる
+    （弥冨ふ頭↔金城ふ頭の金城水域側 8件が全て管制なし）。
+    """
+    src, dst = split_berth(berth)
+    if not dst:
+        return None
+    a, b = _match(src), _match(dst)
+    if a is None or b is None:
+        return None
+    if not a.face or not b.face:
+        return None
+    if a.face == b.face:
+        return True
+    if a.faces_kinjo and b.faces_kinjo:
+        return True
+    return False
 
 
 def area_jp(area: str) -> str:

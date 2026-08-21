@@ -47,6 +47,7 @@ async function init() {
   }
   syncRoutes();
   $("kind").addEventListener("change", syncRoutes);
+  $("berth").addEventListener("input", debounceMoveRoute);
   $("form").addEventListener("submit", onSubmit);
   $("spanAll").addEventListener("change", syncSpan);
   $("spanHours").addEventListener("change", syncSpan);
@@ -78,6 +79,51 @@ function syncRoutes() {
   berth.setAttribute("aria-label", berth.title);
   if (move && !berth.value.includes("→")) berth.value = "D57→I6";
   if (!move && berth.value.includes("→")) berth.value = "D78";
+  syncMoveRoute();
+}
+
+/* 港内移動は岸壁ペアだけで「どの管制水路にも進入しない」と決まることがある
+   （同じふ頭の面どうし、または双方が金城水域に面する場合）。そのときは航路を
+   「なし」に寄せる。面の裏付けが無い岸壁では触らず、利用者の選択を残す */
+let MOVE_ROUTE_SEQ = 0;
+let MOVE_ROUTE_TIMER = 0;
+
+function debounceMoveRoute() {
+  clearTimeout(MOVE_ROUTE_TIMER);
+  MOVE_ROUTE_TIMER = setTimeout(syncMoveRoute, 250);
+}
+
+async function syncMoveRoute() {
+  const note = $("routeNote");
+  const berth = $("berth").value.trim();
+  if ($("kind").value !== "移動" || !berth.includes("→")) {
+    note.hidden = true;
+    return;
+  }
+
+  const seq = ++MOVE_ROUTE_SEQ;
+  let info;
+  try {
+    info = await (await fetch(
+      `api/move-route?berth=${encodeURIComponent(berth)}`)).json();
+  } catch (err) {
+    note.hidden = true;
+    return;
+  }
+  if (seq !== MOVE_ROUTE_SEQ) return;   // 打ち返しが前後した古い応答は捨てる
+
+  const sel = $("route");
+  if (info.waterwayFree) {
+    sel.value = info.route;
+    const [a, b] = info.faces;
+    note.textContent = `${a}→${b}：${info.reason}`;
+  } else {
+    // 水路に出る、または判定できないのに「なし」のままだと管制を取り損ねる
+    if (sel.value === "なし") sel.selectedIndex = Math.min(1, sel.options.length - 1);
+    if (info.waterwayFree === null) note.textContent = info.reason;
+    else { note.hidden = true; return; }
+  }
+  note.hidden = false;
 }
 
 /* 表示範囲。既定は「入航予定の最後まで」で、そのとき hours は null を送る

@@ -12,7 +12,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from harbor import berths, categories, classify, judge, parse, route_rules, table  # noqa: E402
+from harbor import (berths, categories, classify, judge, models, parse,  # noqa: E402
+                    route_rules, table)
 from harbor.models import Vessel  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -209,6 +210,71 @@ def test_non_w_hyphens_are_dropped_too(legacy, canonical):
     """W以外の岸壁もハイフンは落とす。エリア判定はどちらの表記でも同じ結果になる。"""
     assert berths.normalize(legacy) == canonical
     assert berths.area_of(legacy) == berths.area_of(canonical)
+
+
+# ------------------------------------------------ 水路に進入しない港内移動
+@pytest.mark.parametrize("berth,expected", [
+    # 同じ面どうし
+    ("J5→G1", True),      # 北浜ふ頭の中
+    ("F13→F11", True),    # 東海元浜ふ頭の中
+    ("I6→C5", True),      # 新宝ふ頭の中
+    ("D79→D78", True),    # 金城ふ頭の金城水域側の中
+    ("I5→I5", True),      # 同じ岸壁への付け替え
+    # 双方が金城水域に面する
+    ("D77→D6", True),     # 金城水域側 → 弥冨ふ頭
+    ("TS2→D83", True),    # 飛島ふ頭 → 金城水域側
+    ("TS1→R3", True),     # 飛島ふ頭 → 飛島ふ頭の金城水域側
+    # 面が違い、金城水域も共有しない
+    ("D53→D77", False),   # 金城ふ頭の北航路側 → 金城水域側。ふ頭を回り込む
+    ("C5→D53", False),
+    ("I6→D6", False),
+    ("BW→S5", False),     # 潮見ふ頭 → 空見ふ頭
+    ("J5→D83", False),    # 北浜ふ頭 → 金城水域側。東水路を通る
+    # 面の裏付けが無い岸壁は判定しない
+    ("F6→C5", None),
+    ("D53", None),        # 移動ではない
+])
+def test_move_waterway_free(berth, expected):
+    assert berths.move_waterway_free(berth) is expected
+
+
+def test_same_wharf_is_not_enough_for_a_free_move():
+    """同じふ頭でも面が違えば水路に出る。逆に同じ水路に面していても離れれば通航する。
+
+    D53→D77 は同じ金城ふ頭だが北航路側と金城水域側で面が違い、実績7件が全て
+    管制あり（175m以上）。北浜ふ頭と潮見ふ頭はどちらも東水路に面するが、
+    JS→BH2 の実績は東北。
+    """
+    assert berths.move_waterway_free("D53→D77") is False
+    assert berths.move_waterway_free("JS→BH2") is False
+
+
+def test_waterway_free_move_is_not_controlled():
+    """水路に進入しない移動は、油送船5千t以上でも管制船舶にならない。
+
+    配乗データ 2026/01/16 BL→BW（潮見ふ頭の中、CS HANA、油送船 GT5,273t、
+    全長109.6m）は管制を取っていない。同型のCS BREEZEは同じ諸元でも
+    BW→S5（潮見→空見。北水路を通る）で管制を取っている。
+    """
+    free = classify.classify(loa=109.6, gross_tons=5273, waterways=[], is_tanker=True)
+    assert not free.is_controlled
+    uses = classify.classify(loa=109.6, gross_tons=5273, waterways=["北"], is_tanker=True)
+    assert uses.is_controlled
+
+
+def test_waterway_free_move_has_no_interval():
+    v = _v(kind="移動", route=models.ROUTE_NONE, berth="D77→D6", loa=228.7)
+    assert categories.row(v).free
+    assert categories.col(v).free
+    assert not classify.classify_vessel(v).is_controlled
+
+
+def test_move_routes_include_none():
+    """航路「なし」は移動の選択肢に入っている（画面の既定になる）。"""
+    assert models.ROUTE_NONE in models.ROUTES_BY_KIND[models.MOVE]
+    assert models.ROUTE_NONE not in models.ROUTES_BY_KIND[models.ARRIVAL]
+    v = _v(kind="移動", route=models.ROUTE_NONE, berth="J5→G1", loa=228.9)
+    assert v.waterways == []
 
 
 def test_unknown_berth_is_not_guessed():

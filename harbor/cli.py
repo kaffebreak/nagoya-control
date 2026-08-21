@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
                route_rules, signals, table)
-from .models import ROUTES_BY_KIND, Vessel
+from .models import ROUTE_NONE, ROUTES_BY_KIND, Vessel
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 
@@ -134,6 +134,15 @@ def cmd_judge(args) -> int:
         berth=berth, loa=args.loa, gross_tons=args.gt,
         is_tanker=args.tanker, source="user",
     )
+    # 岸壁ペアだけで水路の要否が決まる港内移動がある。画面は航路を「なし」に
+    # 寄せるが、CLIは指定をそのまま使うので食い違いだけ知らせる
+    free = berths.move_waterway_free(berth)
+    if free and any(c in "東西北" for c in args.route):
+        print(f"注意: {berth} はどの管制水路にも進入しません。"
+              f"航路は {ROUTE_NONE} が妥当です")
+    elif free is False and args.route == ROUTE_NONE:
+        print(f"注意: {berth} は面をまたぐため水路に進入します。航路を選び直してください")
+
     cls = classify.classify_vessel(cand)
     print(f"対象船: {args.kind}/{args.route} {berth} {args.loa:.0f}m "
           f"{args.gt:,.0f}t{' 油送船' if args.tanker else ''}")
