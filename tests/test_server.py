@@ -98,7 +98,7 @@ def test_all_move_routes_are_accepted(client, route):
     ("D77→D6", True, "なし"),      # 金城水域側 → 弥冨ふ頭。双方が金城水域に面する
     ("J5→G1", True, "なし"),       # 北浜ふ頭の中
     ("D53→D77", False, None),      # 同じ金城ふ頭でも面が違うので水路に出る
-    ("F6→C5", None, None),         # F6 は面の裏付けが無いので判定しない
+    ("F14→C5", None, None),        # F14 は東からも西からも入れるので面を決められない
 ])
 def test_move_route_endpoint(client, berth, free, route):
     res = client.get("/api/move-route", params={"berth": berth})

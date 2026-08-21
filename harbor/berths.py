@@ -161,6 +161,8 @@ def move_waterway_free(berth: str) -> Optional[bool]:
     src, dst = split_berth(berth)
     if not dst:
         return None
+    if normalize(src) == normalize(dst):
+        return True   # 同じ岸壁での付け替え（着岸舷の変更など）
     a, b = _match(src), _match(dst)
     if a is None or b is None:
         return None

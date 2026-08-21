@@ -231,7 +231,9 @@ def test_non_w_hyphens_are_dropped_too(legacy, canonical):
     ("BW→S5", False),     # 潮見ふ頭 → 空見ふ頭
     ("J5→D83", False),    # 北浜ふ頭 → 金城水域側。東水路を通る
     # 面の裏付けが無い岸壁は判定しない
-    ("F6→C5", None),
+    ("V2→C5", None),      # V2 はどのふ頭か裏付けが無い
+    ("F14→C5", None),     # F14 は東からも西からも入れるので面を決められない
+    ("F14→F14", True),    # ただし同じ岸壁での付け替えは面によらず水路に出ない
     ("D53", None),        # 移動ではない
 ])
 def test_move_waterway_free(berth, expected):
