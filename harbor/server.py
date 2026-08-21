@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
                route_rules, signal_rules, signals, table as table_mod)
-from .models import FREE_GAP_MINUTES, Vessel
+from .models import FREE_GAP_MINUTES, ROUTES_BY_KIND, Vessel
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 log = logging.getLogger("harbor")
@@ -70,12 +70,6 @@ api = FastAPI(title="名古屋港 管制判定", version="0.1.0", lifespan=lifes
 # 呼ばれるので、ここに付ければマウントの有無を問わず効く（/static も同様）。
 # add_middleware は起動後には呼べないため、必ずこの位置で。
 api.add_middleware(GZipMiddleware, minimum_size=1000)
-
-ROUTES_BY_KIND = {
-    "入港": ["東", "東北", "東西", "西", "西北"],
-    "出港": ["東", "北東", "西", "西東"],
-    "移動": ["北"],
-}
 
 
 # ------------------------------------------------------------------ 取得と整形
@@ -245,7 +239,17 @@ def _judge_end(
 def do_judge(req: JudgeRequest) -> dict:
     if req.kind not in ROUTES_BY_KIND:
         raise HTTPException(400, f"航行種別が不正です: {req.kind}")
-    infeasible = route_rules.route_feasible(req.route, req.loa, req.berth, req.isRoro)
+    # 航路は種別ごとに取りうる値が決まっている。ここを素通しにすると
+    # 「移動なのに東航路」のような組み合わせが判定へ流れ、航路の制限が
+    # どちらにも当てはまらないまま通ってしまう
+    if req.route not in ROUTES_BY_KIND[req.kind]:
+        raise HTTPException(
+            400,
+            f"{req.kind}の航路が不正です: {req.route}"
+            f"（{'／'.join(ROUTES_BY_KIND[req.kind])} のいずれか）",
+        )
+    berth = berths.canonical_berth(req.berth)
+    infeasible = route_rules.route_feasible(req.route, req.loa, berth, req.isRoro)
     if infeasible:
         raise HTTPException(400, infeasible)
 
@@ -264,7 +268,7 @@ def do_judge(req: JudgeRequest) -> dict:
 
     cand = Vessel(
         name=req.name, when=start, kind=req.kind, route=req.route,
-        berth=req.berth, loa=req.loa, gross_tons=req.grossTons,
+        berth=berth, loa=req.loa, gross_tons=req.grossTons,
         is_tanker=req.isTanker, source="user",
     )
     cls = classify.classify_vessel(cand)

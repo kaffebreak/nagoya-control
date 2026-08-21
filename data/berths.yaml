@@ -1,7 +1,11 @@
 # 岸壁 → エリア対応表
 #
 # 上から順に評価し、最初にマッチしたルールを採用する。
-# pattern は岸壁名（例 "W78", "TS1", "C-5", "B-W"）全体に対する正規表現。
+# pattern は岸壁名（例 "D78", "TS1", "C5", "BW"）全体に対する正規表現。
+# 入航予定データは今も "W" 表記・ハイフン付き表記（例 "W-6", "C-5"）で届くが、
+# harbor.berths.normalize() が W→D の読み替えとハイフン除去を済ませてから
+# ここへ渡すので、pattern はハイフン無し・D表記で書く
+# （例 旧 W78 → 新 D78。旧 C-5 → 新 C5）。
 # どのルールにもマッチしない岸壁は「不明」となり、判定せず警告を出す（推測しない）。
 #
 # area の意味:
@@ -10,13 +14,13 @@
 #   east     東水路に直接面するその他の岸壁
 #   north    北エリア（北航路の先）
 #   kinjo    金城水域
-#   timber   木材（W98,99以西）
+#   timber   木材（D98,99以西）
 #   ugishi   U岸（U1〜U7）
 #   west     西側その他（非金城）
 #
 # 出典: 基準表の凡例 ―
-#   木材 : W98,99以西の岸壁
-#   金   : W70〜W85, W90〜W94, R1〜R3（金城水域の岸壁）
+#   木材 : D98,99以西の岸壁
+#   金   : D70〜D85, D90〜D94, R1〜R3（金城水域の岸壁）
 #   U岸  : U1〜U7
 # それ以外は入航予定データ159件の到達経路から導出（README「岸壁エリアの根拠」参照）。
 
@@ -25,47 +29,47 @@ rules:
     area: ts
     note: TS1, TS2
 
-  - pattern: '^[LK]-?\d+$'
+  - pattern: '^[LK]\d+$'
     area: east_lk
     note: L,K岸壁（油送船バース）。実データでは全て純東水路
 
-  - pattern: '^U-?[1-7]$'
+  - pattern: '^U[1-7]$'
     area: ugishi
     note: U1〜U7（凡例より）
 
-  - pattern: '^R-?[1-3]$'
+  - pattern: '^R[1-3]$'
     area: kinjo
     note: R1〜R3 金城水域（凡例より）
 
-  # --- W岸壁: ハイフン付き1桁と2桁は別物なので先に1桁を処理する ---
-  - pattern: '^W-\d$'
+  # --- D岸壁: 1桁だった旧W-6/W-7と、2桁のD53等は別物なので先に1桁を処理する ---
+  - pattern: '^D\d$'
     area: west
-    note: W-6, W-7。2桁のW53等とは別岸壁
+    note: 旧W-6, W-7（現D6, D7）。2桁のD53等とは別岸壁
 
-  - pattern: '^W9[89]$'
+  - pattern: '^D9[89]$'
     area: timber
-    note: W98,99以西（凡例より）
+    note: D98,99以西（凡例より。旧W98,99）
 
-  - pattern: '^W(7\d|8[0-5])$'
+  - pattern: '^D(7\d|8[0-5])$'
     area: kinjo
-    note: W70〜W85（凡例より）
+    note: D70〜D85（凡例より。旧W70〜W85）
 
-  - pattern: '^W9[0-4]$'
+  - pattern: '^D9[0-4]$'
     area: kinjo
-    note: W90〜W94（凡例より）
+    note: D90〜D94（凡例より。旧W90〜W94）
 
-  - pattern: '^W5[3-9]$'
+  - pattern: '^D5[3-9]$'
     area: north
-    note: W53〜W59。実データで入港東北/出港北東のみ
+    note: D53〜D59。実データで入港東北/出港北東のみ（旧W53〜W59）
 
   # --- F岸壁は東と北に分かれるため個別に指定する ---
   - pattern: '^F1[13]$'
     area: east
     note: F11,F13 は純東水路（299〜329mの大型ばら積み船）
 
-  - pattern: '^F-?[68]$'
+  - pattern: '^F[68]$'
     area: north
-    note: F-6, F-8 は北エリア
+    note: F6, F8 は北エリア（旧F-6, F-8）
 
   - pattern: '^F14$'
     area: north
@@ -74,16 +78,16 @@ rules:
   - pattern: '^BH\d+$'
     area: north
 
-  - pattern: '^B-?\w+$'
+  - pattern: '^B\w+$'
     area: north
-    note: B-W 等
+    note: BW 等（旧B-W）
 
-  - pattern: '^C-?\d+$'
-    area: north
-
-  - pattern: '^I-?\d+$'
+  - pattern: '^C\d+$'
     area: north
 
-  - pattern: '^[TV]-?\d+$'
+  - pattern: '^I\d+$'
+    area: north
+
+  - pattern: '^[TV]\d+$'
     area: west
-    note: T-2, T-3, V-2
+    note: T2, T3, V2（旧T-2, T-3, V-2）

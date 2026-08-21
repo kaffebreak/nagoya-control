@@ -50,7 +50,7 @@ def sched():
 
 # 西水路は175m以上で管制船舶。基準表を引く interval 経路に入る
 CONTROLLED = {
-    "kind": "出港", "route": "西", "berth": "W78",
+    "kind": "出港", "route": "西", "berth": "D78",
     "loa": 199, "grossTons": 40000, "isTanker": False,
     "start": "2025-08-15T04:00:00",
 }
@@ -71,6 +71,25 @@ def test_fixtures_cover_both_judgment_paths(client):
     assert _judge(client, SUBJECT)["mode"] == "signal"
 
 
+# ------------------------------------------------------------------ 入力検証
+def test_route_must_match_kind(client):
+    """移動の航路は北のみ。素通しにすると航路のLOA制限がどちらも効かなくなる。"""
+    res = client.post(
+        "/api/judge",
+        json={**CONTROLLED, "kind": "移動", "route": "東", "berth": "D6→D7", "loa": 300},
+    )
+    assert res.status_code == 400
+    assert "航路が不正" in res.json()["detail"]
+
+
+def test_valid_move_is_accepted(client):
+    res = client.post(
+        "/api/judge",
+        json={**CONTROLLED, "kind": "移動", "route": "北", "berth": "D53→C5", "loa": 199},
+    )
+    assert res.status_code == 200
+
+
 # ------------------------------------------------------------- 航路のLOA制限
 def test_west_route_over_limit_rejected(client):
     res = client.post("/api/judge", json={**CONTROLLED, "loa": 234})
@@ -79,14 +98,14 @@ def test_west_route_over_limit_rejected(client):
 
 def test_yatomi_east_route_under_233_allowed(client):
     res = client.post(
-        "/api/judge", json={**CONTROLLED, "route": "東", "berth": "W-6", "loa": 100}
+        "/api/judge", json={**CONTROLLED, "route": "東", "berth": "D6", "loa": 100}
     )
     assert res.status_code == 200
 
 
 def test_yatomi_east_route_over_233_rejected(client):
     res = client.post(
-        "/api/judge", json={**CONTROLLED, "route": "東", "berth": "W-6", "loa": 234}
+        "/api/judge", json={**CONTROLLED, "route": "東", "berth": "D6", "loa": 234}
     )
     assert res.status_code == 400
 
@@ -94,7 +113,7 @@ def test_yatomi_east_route_over_233_rejected(client):
 def test_yatomi_roro_exception_allowed(client):
     res = client.post(
         "/api/judge",
-        json={**CONTROLLED, "berth": "W-6", "loa": 265, "isRoro": True},
+        json={**CONTROLLED, "berth": "D6", "loa": 265, "isRoro": True},
     )
     assert res.status_code == 200
 
@@ -118,15 +137,15 @@ def test_nabeta_t3_exactly_240_ok(client):
 
 @pytest.mark.parametrize("route", ["東", "西"])
 def test_w94_200m_both_routes_ok(client, route):
-    """W94は特例なしの普通の岸壁。200mなら東西どちらでも入航できる。"""
-    res = client.post("/api/judge", json={**CONTROLLED, "route": route, "berth": "W94", "loa": 200})
+    """D94は特例なしの普通の岸壁。200mなら東西どちらでも入航できる。"""
+    res = client.post("/api/judge", json={**CONTROLLED, "route": route, "berth": "D94", "loa": 200})
     assert res.status_code == 200
 
 
 def test_w94_270m_east_only(client):
-    """W94の270mは西の233m上限を超えるので東のみ。"""
-    east = client.post("/api/judge", json={**CONTROLLED, "route": "東", "berth": "W94", "loa": 270})
-    west = client.post("/api/judge", json={**CONTROLLED, "route": "西", "berth": "W94", "loa": 270})
+    """D94の270mは西の233m上限を超えるので東のみ。"""
+    east = client.post("/api/judge", json={**CONTROLLED, "route": "東", "berth": "D94", "loa": 270})
+    west = client.post("/api/judge", json={**CONTROLLED, "route": "西", "berth": "D94", "loa": 270})
     assert east.status_code == 200
     assert west.status_code == 400
 
@@ -182,7 +201,7 @@ def test_empty_schedule_still_has_a_window():
 def test_all_past_schedule_still_has_a_window():
     start = datetime(2025, 8, 15, 4, 0)
     old = [Vessel(name="x", when=datetime(2020, 1, 1), kind="入港",
-                  route="東", berth="W78", loa=100)]
+                  route="東", berth="D78", loa=100)]
     hours, warns = _end_hours(old, start)
     assert hours == 24 and not warns
 
@@ -196,7 +215,7 @@ def test_year_ratchet_is_clamped_and_reported(sched):
     start = datetime(2025, 8, 15, 4, 0)
     bad = list(sched) + [
         Vessel(name="BAD", when=start + timedelta(days=365), kind="入港",
-               route="東", berth="W78", loa=100)
+               route="東", berth="D78", loa=100)
     ]
     hours, warns = _end_hours(bad, start)
     assert hours == server.MAX_HOURS

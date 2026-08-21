@@ -93,10 +93,10 @@ def test_pdf_worked_example(tbl):
     """
     from harbor.models import Category
 
-    own = _v(kind="出港", route="東", berth="R-1", loa=200.0)
+    own = _v(kind="出港", route="東", berth="R1", loa=200.0)
     assert str(categories.row(own).category) == "出港「金⇒東」"
 
-    arriving_i5 = _v(kind="入港", route="東北", berth="I-5", loa=300.0)
+    arriving_i5 = _v(kind="入港", route="東北", berth="I5", loa=300.0)
     assert tbl.get(categories.row(arriving_i5).category,
                    categories.col(own).category).required_minutes() == 40
 
@@ -112,22 +112,68 @@ def test_pdf_worked_example(tbl):
 # ------------------------------------------------------------------ 岸壁分類
 @pytest.mark.parametrize("berth,area", [
     ("TS1", berths.TS), ("TS2", berths.TS),
-    ("K-5", berths.EAST_LK), ("L-2", berths.EAST_LK),
+    ("K5", berths.EAST_LK), ("L2", berths.EAST_LK),
     ("F11", berths.EAST), ("F13", berths.EAST),
-    ("F-8", berths.NORTH), ("F14", berths.NORTH),
-    ("C-5", berths.NORTH), ("I-6", berths.NORTH), ("W57", berths.NORTH),
-    ("W78", berths.KINJO), ("W94", berths.KINJO), ("R-3", berths.KINJO),
-    ("W99", berths.TIMBER), ("U-2", berths.UGISHI),
-    ("W-6", berths.WEST), ("T-2", berths.WEST), ("V-2", berths.WEST),
+    ("F8", berths.NORTH), ("F14", berths.NORTH),
+    ("C5", berths.NORTH), ("I6", berths.NORTH), ("D57", berths.NORTH),
+    ("D78", berths.KINJO), ("D94", berths.KINJO), ("R3", berths.KINJO),
+    ("D99", berths.TIMBER), ("U2", berths.UGISHI),
+    ("D6", berths.WEST), ("T2", berths.WEST), ("V2", berths.WEST),
 ])
 def test_berth_areas(berth, area):
     assert berths.area_of(berth) == area
 
 
-def test_hyphenated_w_differs_from_two_digit():
-    """W-6（西側）と W56（北エリア）は別岸壁。正規化しすぎない。"""
-    assert berths.area_of("W-6") == berths.WEST
-    assert berths.area_of("W56") == berths.NORTH
+def test_hyphenated_d_differs_from_two_digit():
+    """D6（西側。旧W-6）と D56（北エリア。旧W56）は別岸壁。正規化しすぎない。"""
+    assert berths.area_of("D6") == berths.WEST
+    assert berths.area_of("D56") == berths.NORTH
+
+
+# ------------------------------------------------------ Wシリーズ→Dシリーズ読み替え
+@pytest.mark.parametrize("legacy,canonical", [
+    ("W78", "D78"), ("W94", "D94"), ("W57", "D57"),
+    ("W-6", "D6"), ("W-7", "D7"), ("W99", "D99"),
+])
+def test_legacy_w_input_translates_to_d(legacy, canonical):
+    """入航予定データは今も W 表記で届くが、内部表現は D に統一する。"""
+    assert berths.normalize(legacy) == canonical
+    assert berths.area_of(legacy) == berths.area_of(canonical)
+
+
+def test_canonical_berth_translates_move_arrow():
+    """港内移動の「移動元→移動先」は両側ともハイフンを落とす（Wは併せてDに読み替え）。"""
+    assert berths.canonical_berth("W57→I-6") == "D57→I6"
+    assert berths.canonical_berth("C-5→W77") == "C5→D77"
+    assert berths.canonical_berth("T-2") == "T2"
+
+
+def test_canonical_berth_converts_every_leg():
+    """区切りが2つ以上あっても、先頭区間だけ変換して残りを素通しにしない。"""
+    assert berths.canonical_berth("W1→W2→W3") == "D1→D2→D3"
+
+
+def test_canonical_berth_tolerates_empty_like_normalize():
+    """normalize が空文字を返す入力で、canonical_berth だけ落ちることがない。"""
+    assert berths.canonical_berth("") == berths.normalize("") == ""
+    assert berths.canonical_berth(None) == berths.normalize(None) == ""
+
+
+def test_vessel_split_berth_shares_separators_with_canonical():
+    """berth_from/berth_to と canonical_berth が同じ区切り定義を使う。"""
+    for sep in berths.BERTH_SEPS:
+        v = _v(kind="移動", route="北", berth=f"D53{sep}C5")
+        assert (v.berth_from, v.berth_to) == ("D53", "C5"), sep
+
+
+@pytest.mark.parametrize("legacy,canonical", [
+    ("I-6", "I6"), ("C-5", "C5"), ("K-5", "K5"), ("L-2", "L2"),
+    ("U-2", "U2"), ("T-2", "T2"), ("V-2", "V2"), ("B-W", "BW"),
+])
+def test_non_w_hyphens_are_dropped_too(legacy, canonical):
+    """W以外の岸壁もハイフンは落とす。エリア判定はどちらの表記でも同じ結果になる。"""
+    assert berths.normalize(legacy) == canonical
+    assert berths.area_of(legacy) == berths.area_of(canonical)
 
 
 def test_unknown_berth_is_not_guessed():
@@ -138,47 +184,47 @@ def test_unknown_berth_is_not_guessed():
 
 # ------------------------------------------------------------------ 航路制限
 def test_west_route_loa_limit():
-    assert route_rules.route_feasible("西", 233.0, "W78") is None
-    assert route_rules.route_feasible("西", 234.0, "W78") is not None
+    assert route_rules.route_feasible("西", 233.0, "D78") is None
+    assert route_rules.route_feasible("西", 234.0, "D78") is not None
 
 
 def test_east_route_capped_at_233_for_restricted_berths():
     """弥冨・鍋田は東航路も使えるが、233m超では西航路のみになる。"""
-    assert route_rules.route_feasible("東", 233.0, "W-6") is None
-    assert route_rules.route_feasible("東", 234.0, "W-6") is not None
-    assert route_rules.route_feasible("東", 233.0, "W-7") is None
-    assert route_rules.route_feasible("東", 234.0, "W-7") is not None
+    assert route_rules.route_feasible("東", 233.0, "D6") is None
+    assert route_rules.route_feasible("東", 234.0, "D6") is not None
+    assert route_rules.route_feasible("東", 233.0, "D7") is None
+    assert route_rules.route_feasible("東", 234.0, "D7") is not None
 
 
 def test_yatomi_roro_exception():
-    assert route_rules.route_feasible("西", 265.0, "W-6", is_roro=True) is None
-    assert route_rules.route_feasible("西", 266.0, "W-6", is_roro=True) is not None
+    assert route_rules.route_feasible("西", 265.0, "D6", is_roro=True) is None
+    assert route_rules.route_feasible("西", 266.0, "D6", is_roro=True) is not None
     # RORO届けでも弥冨ふ頭以外は233m止まり
-    assert route_rules.route_feasible("西", 250.0, "W78", is_roro=True) is not None
+    assert route_rules.route_feasible("西", 250.0, "D78", is_roro=True) is not None
     # 弥冨ふ頭でもRORO届けが無ければ233m止まり
-    assert route_rules.route_feasible("西", 250.0, "W-6", is_roro=False) is not None
+    assert route_rules.route_feasible("西", 250.0, "D6", is_roro=False) is not None
 
 
 def test_nabeta_t1_t2_under_300():
     """西は300m未満（ちょうど300mは不可）。東は233m超で不可。"""
     assert route_rules.route_feasible("西", 299.0, "T1") is None
-    assert route_rules.route_feasible("西", 300.0, "T-2") is not None
+    assert route_rules.route_feasible("西", 300.0, "T2") is not None
     assert route_rules.route_feasible("東", 250.0, "T1") is not None
 
 
 def test_nabeta_t3_up_to_240():
     """240mは以下なのでちょうど240mは可。"""
     assert route_rules.route_feasible("西", 240.0, "T3") is None
-    assert route_rules.route_feasible("西", 241.0, "T-3") is not None
+    assert route_rules.route_feasible("西", 241.0, "T3") is not None
 
 
 def test_w94_and_t1_examples_from_user():
-    """ユーザー提供の具体例。W94は特例なしの「普通の岸壁」、T1は特例岸壁。"""
-    # W94（金城・普通の岸壁）: 200mは東西とも可、270mは東のみ（西は233m超で不可）
-    assert route_rules.route_feasible("東", 200.0, "W94") is None
-    assert route_rules.route_feasible("西", 200.0, "W94") is None
-    assert route_rules.route_feasible("東", 270.0, "W94") is None
-    assert route_rules.route_feasible("西", 270.0, "W94") is not None
+    """ユーザー提供の具体例。D94（旧W94）は特例なしの「普通の岸壁」、T1は特例岸壁。"""
+    # D94（金城・普通の岸壁）: 200mは東西とも可、270mは東のみ（西は233m超で不可）
+    assert route_rules.route_feasible("東", 200.0, "D94") is None
+    assert route_rules.route_feasible("西", 200.0, "D94") is None
+    assert route_rules.route_feasible("東", 270.0, "D94") is None
+    assert route_rules.route_feasible("西", 270.0, "D94") is not None
 
     # T1（鍋田・特例岸壁）: 200mは東西とも可、270mは西のみ（東は233m超で不可）
     assert route_rules.route_feasible("東", 200.0, "T1") is None
@@ -190,9 +236,9 @@ def test_w94_and_t1_examples_from_user():
 # ------------------------------------------------------------------ 航路解読
 def test_kinjo_comes_from_berth_not_route():
     """航路列は「西」でも、岸壁が金城なら基準表は「西⇒金」。"""
-    v = _v(kind="入港", route="西", berth="W78", loa=199.0)
+    v = _v(kind="入港", route="西", berth="D78", loa=199.0)
     assert str(categories.row(v).category) == "入港「西⇒金」"
-    u = _v(kind="入港", route="西", berth="U-2", loa=199.0)
+    u = _v(kind="入港", route="西", berth="U2", loa=199.0)
     assert str(categories.row(u).category) == "入港「西」"
 
 
@@ -205,27 +251,27 @@ def test_ts_via_east_is_ts_category():
 
 
 def test_lk_collapses_on_column_axis():
-    v = _v(kind="出港", route="東", berth="K-5", loa=179.0)
+    v = _v(kind="出港", route="東", berth="K5", loa=179.0)
     assert str(categories.row(v).category) == "出港「東(L,K岸壁)」"
     assert str(categories.col(v).category) == "出港「東」"
 
 
 def test_north_internal_move_is_free():
-    v = _v(kind="移動", route="北", berth="W53→C-5", loa=199.0)
+    v = _v(kind="移動", route="北", berth="D53→C5", loa=199.0)
     assert categories.row(v).free
     assert categories.col(v).free
 
 
 def test_move_to_kinjo():
-    v = _v(kind="移動", route="北", berth="C-5→W77", loa=199.0)
+    v = _v(kind="移動", route="北", berth="C5→D77", loa=199.0)
     assert str(categories.row(v).category) == "港内移動「北⇒木材・U岸・金」"
 
 
 def test_timber_and_ugishi_merge_on_column_axis():
-    t = _v(kind="移動", route="北", berth="W99→W57", loa=199.0)
+    t = _v(kind="移動", route="北", berth="D99→D57", loa=199.0)
     assert str(categories.row(t).category) == "港内移動「木材⇒北」"
     assert str(categories.col(t).category) == "港内移動「木材・U岸・金⇒北」"
-    u = _v(kind="移動", route="北", berth="U-2→W57", loa=199.0)
+    u = _v(kind="移動", route="北", berth="U2→D57", loa=199.0)
     assert str(categories.row(u).category) == "港内移動「U岸・金⇒北」"
     assert str(categories.col(u).category) == "港内移動「木材・U岸・金⇒北」"
 
@@ -335,9 +381,9 @@ def test_arrival_clearance_equals_waterway_entry(scheduled, suiro):
 
 # ------------------------------------------------------------------ 判定処理
 def test_judge_blocks_on_insufficient_gap(tbl):
-    own = _v(kind="出港", route="東", berth="R-1", loa=200.0,
+    own = _v(kind="出港", route="東", berth="R1", loa=200.0,
              when=datetime(2026, 8, 15, 12, 0))
-    preceding = _v(name="先船", kind="入港", route="東北", berth="I-5", loa=300.0,
+    preceding = _v(name="先船", kind="入港", route="東北", berth="I5", loa=300.0,
                    when=datetime(2026, 8, 15, 11, 40))   # 20分前（40分必要）
     v = judge.judge_slot(own, [preceding], tbl)
     assert not v.allowed
@@ -346,9 +392,9 @@ def test_judge_blocks_on_insufficient_gap(tbl):
 
 
 def test_judge_allows_when_gap_sufficient(tbl):
-    own = _v(kind="出港", route="東", berth="R-1", loa=200.0,
+    own = _v(kind="出港", route="東", berth="R1", loa=200.0,
              when=datetime(2026, 8, 15, 12, 0))
-    preceding = _v(name="先船", kind="入港", route="東北", berth="I-5", loa=300.0,
+    preceding = _v(name="先船", kind="入港", route="東北", berth="I5", loa=300.0,
                    when=datetime(2026, 8, 15, 11, 20))   # 40分前
     assert judge.judge_slot(own, [preceding], tbl).allowed
 
@@ -382,7 +428,7 @@ def test_free_cell_allows_same_slot(tbl):
     from harbor.models import Category
     own = _v(kind="入港", route="東", berth="F11", loa=300.0,
              when=datetime(2026, 8, 15, 12, 0))
-    other = _v(name="他船", kind="出港", route="西", berth="R-3", loa=203.0,
+    other = _v(name="他船", kind="出港", route="西", berth="R3", loa=203.0,
                when=datetime(2026, 8, 15, 12, 0))
     # 出港「金⇒西」行 × 入港「東」列 は free
     assert tbl.get(categories.row(other).category,

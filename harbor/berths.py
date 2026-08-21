@@ -52,18 +52,59 @@ def _rules() -> tuple[Rule, ...]:
     )
 
 
+# 入航予定データは今も "W" 表記で届くが、社内表記は "D" に統一した
+# （例 W94→D94, W-6→D6）。ハイフンは岸壁コード全般で意味を持たないため
+# （例 K-5とK5は同じ岸壁）、Wシリーズに限らずすべて落とす。
+_W_BERTH = re.compile(r"^W(\d+)$")  # ハイフン除去後の文字列に対して判定する
+
+# ハイフンの類と空白は落とす。全角ハイフン・長音符は半角へ寄せずに直接消す
+# （どのみち消すので、いったん "-" に変換してから消す往復は意味がない）
+_STRIP = re.compile(r"[-－ー\s　]")
+
+# 港内移動の「移動元→移動先」の区切り。split と canonical_berth の両方が使う
+BERTH_SEPS = ("→", "⇒", "->")
+_SEP_SPLIT = re.compile("(" + "|".join(re.escape(s) for s in BERTH_SEPS) + ")")
+
+
 def normalize(berth: str) -> str:
-    """全角・空白の揺れを吸収する。ハイフンの有無は意味を持つので触らない。"""
+    """全角・空白の揺れとハイフンの有無を吸収し、Wシリーズの岸壁コードを
+    Dシリーズへ読み替える。"""
     if not berth:
         return ""
-    s = berth.strip()
     # 全角英数を半角へ
     s = "".join(
         chr(ord(c) - 0xFEE0) if "Ａ" <= c <= "ｚ" or "０" <= c <= "９" else c
-        for c in s
+        for c in berth
     )
-    s = s.replace("－", "-").replace("ー", "-").replace(" ", "").replace("　", "")
-    return s.upper()
+    s = _STRIP.sub("", s).upper()
+    m = _W_BERTH.match(s)
+    return f"D{m.group(1)}" if m else s
+
+
+def split_berth(raw: str) -> tuple[str, str]:
+    """「移動元→移動先」を分ける。区切りが無ければ (全体, "")。
+
+    区切りの定義を canonical_berth と一箇所に揃えるための共通処理で、
+    Vessel.berth_from / berth_to もこれを使う。
+    """
+    if not raw:
+        return "", ""
+    for sep in BERTH_SEPS:
+        if sep in raw:
+            a, b = raw.split(sep, 1)
+            return a.strip(), b.strip()
+    return raw.strip(), ""
+
+
+def canonical_berth(raw: str) -> str:
+    """表示用の岸壁コード。港内移動の「移動元→移動先」は各区間を読み替える。"""
+    if not raw:
+        return ""
+    # 区切りを捨てずに分けるので、3区間以上あっても全区間が変換される
+    return "".join(
+        part if part in BERTH_SEPS else normalize(part)
+        for part in _SEP_SPLIT.split(raw)
+    )
 
 
 def area_of(berth: str) -> str:

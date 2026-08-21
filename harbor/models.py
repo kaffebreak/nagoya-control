@@ -11,10 +11,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
 
+from . import berths
+
 # 航行の種類（入航予定表の「入出」列の値をそのまま使う）
 ARRIVAL = "入港"
 DEPARTURE = "出港"
 MOVE = "移動"
+
+# 航行種別ごとに取りうる航路。画面の選択肢であると同時に入力検証にも使う
+# （移動が「北」だけなのは、港内移動が東西の水路を通らないため）
+ROUTES_BY_KIND = {
+    ARRIVAL: ["東", "東北", "東西", "西", "西北"],
+    DEPARTURE: ["東", "北東", "西", "西東"],
+    MOVE: ["北"],
+}
 
 # 基準表のグループ名（CSVのヘッダと一致させること）
 G_ARRIVAL = "入港"
@@ -40,7 +50,7 @@ class Vessel:
     when: datetime
     kind: str                      # 入港 / 出港 / 移動
     route: str                     # 東 東北 東西 西 西北 北東 西東 北
-    berth: str                     # 移動は "W57→I-6" のように矢印区切り
+    berth: str                     # 移動は "D57→I6" のように矢印区切り
     loa: float                     # 全長 m
     gross_tons: float = 0.0
     draft: Optional[float] = None
@@ -71,11 +81,7 @@ class Vessel:
         return ""
 
     def _split_berth(self) -> tuple[str, str]:
-        for sep in ("→", "⇒", "->"):
-            if sep in self.berth:
-                a, b = self.berth.split(sep, 1)
-                return a.strip(), b.strip()
-        return self.berth.strip(), ""
+        return berths.split_berth(self.berth)
 
     # ---------------------------------------------------------------- 使用水路
     @property

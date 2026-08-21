@@ -75,7 +75,7 @@ def test_attach_resolves_displaced_name():
 
     sched = [
         Vessel(name="SHIP ONE", when=t, kind="出港", route="東", berth="F11", loa=300),
-        Vessel(name="SHIP TWO", when=t, kind="移動", route="北", berth="W53→C-5", loa=199),
+        Vessel(name="SHIP TWO", when=t, kind="移動", route="北", berth="D53→C5", loa=199),
     ]
     windows = signals.windows_from_slots(slots)
     notes = signals.attach_vessels(windows, slots, sched)
@@ -119,7 +119,7 @@ def test_window_covers_is_half_open():
 # ---------------------------------------------------- 管制時刻→水路入航
 def test_arrival_offset_is_zero():
     v = Vessel(name="A", when=datetime(2026, 8, 15, 9, 0), kind="入港",
-               route="西", berth="W78", loa=199)
+               route="西", berth="D78", loa=199)
     assert signals.transit_offset(v).minutes == 0
     assert signals.waterway_entry(v) == v.when
 
@@ -132,9 +132,9 @@ def test_departure_offset_depends_on_berth():
         ).minutes
 
     assert dep("TS2") == 55        # 実測 ONE MODERN
-    assert dep("K-5") == 20        # 実測 CHALLENGE PRELUDE / WOODSIDE BILANGARA
-    assert dep("R-3") == 25        # 実測 WAN HAI 357
-    assert dep("TS2") > dep("K-5")
+    assert dep("K5") == 20         # 実測 CHALLENGE PRELUDE / WOODSIDE BILANGARA
+    assert dep("R3") == 25         # 実測 WAN HAI 357
+    assert dep("TS2") > dep("K5")
 
 
 def test_offsets_are_flagged_as_estimated():

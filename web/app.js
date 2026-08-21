@@ -76,8 +76,8 @@ function syncRoutes() {
   $("berthFix").textContent = label;
   berth.title = move ? "移動元→移動先の岸壁" : "岸壁";
   berth.setAttribute("aria-label", berth.title);
-  if (move && !berth.value.includes("→")) berth.value = "W57→I-6";
-  if (!move && berth.value.includes("→")) berth.value = "W78";
+  if (move && !berth.value.includes("→")) berth.value = "D57→I6";
+  if (!move && berth.value.includes("→")) berth.value = "D78";
 }
 
 /* 表示範囲。既定は「入航予定の最後まで」で、そのとき hours は null を送る
@@ -100,6 +100,19 @@ function syncSpan(ev) {
 }
 
 // ---------------------------------------------------------------- 判定要求
+/* サーバの 400 は {"detail": "..."} で返る。航路のLOA制限は利用者が普通に
+   踏む400なので、生のJSONではなく理由の文だけを出す */
+async function errorMessage(res) {
+  const raw = await res.text();
+  try {
+    const body = JSON.parse(raw);
+    if (typeof body.detail === "string") return body.detail;
+  } catch (e) {
+    /* JSON でなければ本文をそのまま見せる */
+  }
+  return raw;
+}
+
 async function onSubmit(ev) {
   ev.preventDefault();
   const btn = $("go");
@@ -124,14 +137,15 @@ async function onSubmit(ev) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) throw new Error(await errorMessage(res));
     LAST = await res.json();
     assignColors(LAST);
     render(LAST);
   } catch (err) {
     $("result").hidden = false;
     $("timeline").innerHTML =
-      `<p class="empty">判定に失敗しました: ${escapeHtml(String(err))}</p>`;
+      `<p class="empty">判定に失敗しました: ` +
+      `${escapeHtml(err && err.message ? err.message : String(err))}</p>`;
   } finally {
     btn.disabled = false;
     btn.textContent = "判定";

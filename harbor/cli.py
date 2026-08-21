@@ -4,7 +4,7 @@
     python -m harbor.cli schedule                 入航予定を取得して一覧
     python -m harbor.cli check                    実データ全件の分類整合性を確認
     python -m harbor.cli signals                  信号切替予定と窓を表示
-    python -m harbor.cli judge --kind 出港 --route 東 --berth R-1 --loa 200 --gt 30000
+    python -m harbor.cli judge --kind 出港 --route 東 --berth R1 --loa 200 --gt 30000
     python -m harbor.cli snapshot                 切替予定表を保存（定期実行用）
     python -m harbor.cli learn                    蓄積から所要時間を再推定
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import (berths, categories, classify, collector, fetch, judge, parse,
                route_rules, signals, table)
-from .models import Vessel
+from .models import ROUTES_BY_KIND, Vessel
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 
@@ -110,7 +110,15 @@ def cmd_signals(args) -> int:
 
 
 def cmd_judge(args) -> int:
-    infeasible = route_rules.route_feasible(args.route, args.loa, args.berth, args.roro)
+    # 航路は種別ごとに取りうる値が決まっている（server.py の /api/judge と同じ検証）
+    if args.route not in ROUTES_BY_KIND[args.kind]:
+        allowed = "／".join(ROUTES_BY_KIND[args.kind])
+        print(f"入力が不正です: {args.kind}の航路は {allowed} のいずれかです（{args.route}）")
+        return 1
+
+    # 岸壁は先に読み替える。表示と判定で綴りが食い違わないよう、以降は必ずこれを使う
+    berth = berths.canonical_berth(args.berth)
+    infeasible = route_rules.route_feasible(args.route, args.loa, berth, args.roro)
     if infeasible:
         print(f"入力が不正です: {infeasible}")
         return 1
@@ -123,11 +131,11 @@ def cmd_judge(args) -> int:
 
     cand = Vessel(
         name=args.name, when=start, kind=args.kind, route=args.route,
-        berth=args.berth, loa=args.loa, gross_tons=args.gt,
+        berth=berth, loa=args.loa, gross_tons=args.gt,
         is_tanker=args.tanker, source="user",
     )
     cls = classify.classify_vessel(cand)
-    print(f"対象船: {args.kind}/{args.route} {args.berth} {args.loa:.0f}m "
+    print(f"対象船: {args.kind}/{args.route} {berth} {args.loa:.0f}m "
           f"{args.gt:,.0f}t{' 油送船' if args.tanker else ''}")
     print(f"区分  : {cls}")
     cat = categories.row(cand)
@@ -197,8 +205,10 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("judge"); s.set_defaults(func=cmd_judge)
     s.add_argument("--kind", required=True, choices=["入港", "出港", "移動"])
-    s.add_argument("--route", required=True, help="東 東北 東西 西 西北 北東 西東 北")
-    s.add_argument("--berth", required=True, help="移動は W57→I-6 の形式")
+    s.add_argument("--route", required=True,
+                   help="種別ごとに " + "／".join(
+                       f"{k}: {'・'.join(v)}" for k, v in ROUTES_BY_KIND.items()))
+    s.add_argument("--berth", required=True, help="移動は D57→I6 の形式")
     s.add_argument("--loa", type=float, required=True, help="全長 m")
     s.add_argument("--gt", type=float, default=0.0, help="総トン数")
     s.add_argument("--tanker", action="store_true", help="油送船")

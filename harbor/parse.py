@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Iterable, Optional
 
+from . import berths
 from .models import SLOT_MINUTES, Vessel
 
 _TAG = re.compile(r"<[^>]+>")
@@ -92,7 +93,7 @@ def parse_schedule(html: str, *, reference: Optional[date] = None) -> SchedulePa
             when=when,
             kind=cells[3].strip(),
             route=cells[4].strip(),
-            berth=cells[5].strip(),
+            berth=berths.canonical_berth(cells[5].strip()),
             loa=loa,
             gross_tons=_num(cells[7]) or 0.0,
             draft=_num(cells[9]),
