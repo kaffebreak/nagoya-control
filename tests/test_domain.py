@@ -119,7 +119,7 @@ def test_pdf_worked_example(tbl):
     ("C5", berths.NORTH), ("I6", berths.NORTH), ("D57", berths.NORTH),
     ("D78", berths.KINJO), ("D94", berths.KINJO), ("R3", berths.KINJO),
     ("D99", berths.TIMBER), ("U2", berths.UGISHI),
-    ("D6", berths.WEST), ("T2", berths.WEST), ("V2", berths.WEST),
+    ("D6", berths.WEST), ("T2", berths.WEST), ("V2", berths.KINJO),
     # 配乗データ（港内移動）に現れる岸壁
     ("D52", berths.NORTH), ("D62", berths.NORTH),
     ("G1", berths.EAST), ("J5", berths.EAST),
@@ -231,7 +231,7 @@ def test_non_w_hyphens_are_dropped_too(legacy, canonical):
     ("BW→S5", False),     # 潮見ふ頭 → 空見ふ頭
     ("J5→D83", False),    # 北浜ふ頭 → 金城水域側。東水路を通る
     # 面の裏付けが無い岸壁は判定しない
-    ("V2→C5", None),      # V2 はどのふ頭か裏付けが無い
+    ("V2→C5", None),      # V2 は空見ふ頭のどちらの面かの裏付けが無い
     ("F14→C5", None),     # F14 は東からも西からも入れるので面を決められない
     ("F14→F14", True),    # ただし同じ岸壁での付け替えは面によらず水路に出ない
     ("D53", None),        # 移動ではない
@@ -300,6 +300,91 @@ def test_unknown_berth_is_not_guessed():
     assert berths.area_of("ZZ9") == berths.UNKNOWN
     v = _v(kind="入港", route="東", berth="ZZ9")
     assert categories.row(v).unknown
+
+
+# ---------------------------------------------------------- 東西・西東（TS岸壁）
+def test_ts_detour_route_does_not_enter_west_waterway():
+    """「東西」「西東」の「西」は西航路で、西水路には進入しない。
+
+    suiro.txt の ONE MODERN（出港/西東 TS2、302m）は
+    「西航路経由、ＴＳ２番バースから東水路に入航し、港外に向かいます」。
+    西水路は233mまでなので、それを超えるTS岸壁の船は港内を西航路で回って
+    東水路へ出る。これが東西・西東が大型船にしか現れない理由。
+    """
+    assert models.waterways_of("西東") == ["東"]
+    assert models.waterways_of("東西") == ["東"]
+    # 他の航路は文字と水路が一致する
+    assert models.waterways_of("東北") == ["東", "北"]
+    assert models.waterways_of("西北") == ["西", "北"]
+    assert models.waterways_of("北東") == ["北", "東"]
+
+
+def test_ts_detour_route_is_not_capped_at_233m():
+    """TS岸壁の東西・西東は西水路の233m制限を受けない。
+
+    受けるとしたら実績の ONE MODERN 302m が入力エラーになってしまう。
+    """
+    for route, loa in [("西東", 302.0), ("西東", 294.0), ("東西", 294.0), ("東西", 274.0)]:
+        assert route_rules.route_feasible(route, loa, "TS2") is None, (route, loa)
+    # 素の「西」は233mで頭打ちのまま
+    assert route_rules.route_feasible("西", 233.0, "TS1") is None
+    assert route_rules.route_feasible("西", 234.0, "TS1") is not None
+
+
+def test_ts_detour_route_classified_by_east_waterway():
+    """理由文も東水路になる。西水路175mで判定してはいけない。"""
+    v = _v(kind="出港", route="西東", berth="TS2", loa=302.0, gross_tons=78316)
+    cls = classify.classify_vessel(v)
+    assert cls.is_controlled
+    assert "東水路" in cls.reason and "西水路" not in cls.reason
+    # 基準表は入出港とも「東(TS岸壁)」（航路名に西が入っても変わらない）
+    assert categories.row(v).category == models.Category("出港", "東(TS岸壁)")
+    arr = _v(kind="入港", route="東西", berth="TS1", loa=294.0)
+    assert categories.row(arr).category == models.Category("入港", "東(TS岸壁)")
+
+
+def test_north_leg_still_counts_as_waterway():
+    """「北航路経由」と書かれていても北水路の管制は取る。
+
+    suiro.txt の ATLANTIC BUENAVISTA（入港/東北 F8、179m、ばら積み船）は
+    「港外から東水路に入航し、北航路経由、Ｆ８番バース」と書かれているが、
+    水路入航予定＝管制船舶の一覧に載っている。179mは東水路の270mに届かない
+    ので、北が管制水路として効いていなければ管制船舶にならない。
+    """
+    v = _v(kind="入港", route="東北", berth="F8", loa=179.0, gross_tons=22669)
+    assert v.waterways == ["東", "北"]
+    assert classify.classify_vessel(v).is_controlled
+
+
+# ------------------------------------------------------- V2（空見ふ頭のフェリー）
+def test_v2_is_kinjo_via_kinjo_water_area():
+    """V2 は金城水域経由で着離岸するので基準表は「金」。
+
+    実績は太平洋フェリーの199.0m / 15,762・15,795t で入港西・出港西のみ。
+    175m以上なので管制船舶として基準表を引く。
+    """
+    assert berths.area_of("V2") == berths.KINJO
+    arr = _v(kind="入港", route="西", berth="V2", loa=199.0, gross_tons=15795)
+    dep = _v(kind="出港", route="西", berth="V2", loa=199.0, gross_tons=15795)
+    assert categories.row(arr).category == models.Category("入港", "西⇒金")
+    assert categories.row(dep).category == models.Category("出港", "金⇒西")
+
+
+def test_v2_reachable_from_both_routes():
+    """V2 は東航路・西航路のどちらからでもアクセスできる（フェリーは199m）。"""
+    for route in ("東", "西"):
+        assert route_rules.route_feasible(route, 199.0, "V2") is None
+
+
+def test_v2_face_is_withheld():
+    """空見ふ頭のどちらの面に付くかは裏付けが無いので保留する。
+
+    かつて area が west だったため、基準表で「木材」側に入っていた
+    （TIMBER_SIDE に west が含まれる）。空見ふ頭は木材ふ頭より西ではない。
+    """
+    assert berths.face_of("V2") == ""
+    assert berths.move_waterway_free("V2→C5") is None
+    assert berths.area_of("V2") not in berths.TIMBER_SIDE
 
 
 # ------------------------------------------------------------------ 航路制限

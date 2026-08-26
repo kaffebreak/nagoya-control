@@ -2,10 +2,12 @@
 
 規程文書は無く、ユーザーの実務知識のみが出典。
 
-- 西航路を航行できるのは全長233m以下の船舶まで
+- 西水路を通れるのは全長233m以下の船舶まで
+  （TS岸壁の大型船が「東西」「西東」で港内を西航路に回るのはこのため。
+  入航予定159件のTS岸壁14件は233m以下が全て「西」、233m超が全て「東西」「西東」）
 - 弥冨ふ頭（岸壁コード D6/D7。旧表記 W-6/W-7）・鍋田ふ頭（T1/T2・T3）は
   全長233m以下なら東・西どちらの航路でも入出港できる。233mを超える場合は
-  西航路のみ、かつ各岸壁ごとの上限まで（弥冨のRORO船は265m、鍋田T1/T2は
+  西水路のみ、かつ各岸壁ごとの上限まで（弥冨のRORO船は265m、鍋田T1/T2は
   300m未満、鍋田T3は240m以下）。鍋田ふ頭はコンテナ船しか入らないため船種は問わない。
 """
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 from typing import Optional
 
 from . import berths
+from .models import waterways_of
 
 WEST_ROUTE_MAX_LOA = 233.0
 
@@ -26,12 +29,12 @@ NABETA_300_MAX_LOA = 300.0  # 未満
 NABETA_240_BERTHS = frozenset({"T3"})
 NABETA_240_MAX_LOA = 240.0  # 以下
 
-# 西航路に岸壁ごとの特例上限があり、東航路は233m超で使えなくなる岸壁
+# 西水路に岸壁ごとの特例上限があり、東水路は233m超で使えなくなる岸壁
 RESTRICTED_BERTHS = YATOMI_BERTHS | NABETA_300_BERTHS | NABETA_240_BERTHS
 
 
 def _west_limit(norm: str, is_roro: bool) -> tuple[float, bool]:
-    """西航路でこの岸壁に入れる上限を (上限m, 上限そのものを含むか) で返す。
+    """西水路でこの岸壁に入れる上限を (上限m, 上限そのものを含むか) で返す。
 
     norm は berths.normalize() 済みの岸壁コード。
     """
@@ -66,24 +69,27 @@ def _target_berths(berth: str) -> tuple[str, ...]:
 
 def route_feasible(route: str, loa: float, berth: str, is_roro: bool = False) -> Optional[str]:
     """航路がLOA・岸壁に対して物理的に成立するか。不可なら理由文字列、可なら None。"""
-    legs = [c for c in route if c in "東西北"]
+    # 制限がかかるのは水路なので、航路コードの文字ではなく水路で見る。
+    # 「西東」の TS2 302m を文字で見ると西航路の233m制限に引っかかるが、
+    # この船はまさに233mを超えるから西水路を避けて東水路へ回っている。
+    legs = waterways_of(route)
 
     targets = _target_berths(berth)
 
-    # 西航路の特例（弥冨のRORO265m、鍋田の300m未満など）はその岸壁に付くので、
+    # 西水路の特例（弥冨のRORO265m、鍋田の300m未満など）はその岸壁に付くので、
     # 港内移動では両端のうち一方でも通せるなら可とする。
-    # 例 I6→D6 のRORO250mは、西航路側にあるのが弥冨のD6なので通す。
+    # 例 I6→D6 のRORO250mは、西水路側にあるのが弥冨のD6なので通す。
     if "西" in legs:
         limits = [_west_limit(n, is_roro) for n in targets]
         if not any(loa <= lim if inc else loa < lim for lim, inc in limits):
             lim, inc = max(limits, key=lambda li: (li[0], li[1]))
-            return f"西航路は{_limit_clause(lim, inc)}航行できます（全長{loa:.0f}m）"
+            return f"西水路は{_limit_clause(lim, inc)}航行できます（全長{loa:.0f}m）"
 
     for norm in targets:
         if "東" in legs and norm in RESTRICTED_BERTHS and loa > WEST_ROUTE_MAX_LOA:
             return (
-                f"{norm} への東航路は{_limit_clause(WEST_ROUTE_MAX_LOA, True)}利用できます"
-                f"（全長{loa:.0f}m）。これを超える場合は西航路を使ってください"
+                f"{norm} への東水路は{_limit_clause(WEST_ROUTE_MAX_LOA, True)}利用できます"
+                f"（全長{loa:.0f}m）。これを超える場合は西水路を使ってください"
             )
 
     return None

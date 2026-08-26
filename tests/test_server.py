@@ -129,14 +129,14 @@ def test_move_loa_limit_applies_to_both_ends(client):
     """矢印付きの岸壁でも特例岸壁の制限が効く。
 
     route_feasible が "D6→D7" をそのまま normalize すると弥冨に一致せず、
-    東航路233m超が素通りしてしまう。区間に割って判定していることの確認。
+    東水路233m超が素通りしてしまう。区間に割って判定していることの確認。
     """
     over = client.post(
         "/api/judge",
         json={**CONTROLLED, "kind": "移動", "route": "東", "berth": "D6→D7", "loa": 300},
     )
     assert over.status_code == 400
-    assert "東航路" in over.json()["detail"]
+    assert "東水路" in over.json()["detail"]
 
     ok = client.post(
         "/api/judge",
