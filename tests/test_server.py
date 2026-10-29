@@ -342,3 +342,27 @@ def test_large_response_is_gzipped(client):
                       headers={"Accept-Encoding": "gzip"})
     assert res.status_code == 200
     assert res.headers.get("content-encoding") == "gzip"
+
+
+# ------------------------------------------------- 予定表を読めないときは止める
+def test_empty_schedule_is_an_error_not_all_clear(monkeypatch):
+    """0隻のまま判定に進むと全スロットが「可」になる。失敗として返す。"""
+    monkeypatch.setattr(
+        fetch, "schedule",
+        lambda **kw: fetch.Page("file://empty", "<html>layout changed</html>", time.time()),
+    )
+    res = TestClient(server.api).post("/api/judge", json=CONTROLLED)
+    assert res.status_code == 502
+    assert "読み取れません" in res.json()["detail"]
+
+
+def test_fetch_failure_is_reported_as_502(monkeypatch):
+    import httpx
+
+    def boom(**kw):
+        raise httpx.ConnectError("unreachable")
+
+    monkeypatch.setattr(fetch, "schedule", boom)
+    res = TestClient(server.api).get("/api/schedule")
+    assert res.status_code == 502
+    assert "取得できませんでした" in res.json()["detail"]

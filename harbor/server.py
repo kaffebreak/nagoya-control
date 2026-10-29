@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
@@ -74,8 +75,27 @@ api.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # ------------------------------------------------------------------ 取得と整形
 def _schedule():
-    page = fetch.schedule()
-    return parse.parse_schedule(page.text, reference=date.today()), page
+    """入航予定を取得して解析する。読めなければ 502 で止める。
+
+    予定表が空のまま判定に進むと、先船・後船が1隻もいないことになり
+    全スロットが「可」になる。取得失敗やレイアウト変更を「予定船なし」と
+    区別できず危険側に倒れるので、0隻は失敗として扱う。約2週間分を載せる
+    予定表が本当に空になることは実運用上ない。
+    """
+    try:
+        page = fetch.schedule()
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            502, f"入航予定を取得できませんでした（{exc}）。判定できません"
+        ) from exc
+    res = parse.parse_schedule(page.text, reference=date.today())
+    if not res.vessels:
+        raise HTTPException(
+            502,
+            "入航予定を1隻も読み取れませんでした（元サイトの構成が変わった"
+            "可能性があります）。判定できません",
+        )
+    return res, page
 
 
 def _vessel_json(v: Vessel) -> dict:
