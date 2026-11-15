@@ -4,11 +4,19 @@ const $ = (id) => document.getElementById(id);
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 const SLOTS_PER_DAY = 144;          // 10分 × 144 = 24時間
 
-// 帯の色。制約ごとに固定で割り当てる
+// 帯の色。制約ごとに固定で割り当てる。
+// 緑・赤・桃は入れない。帯は不可の行（薄い赤）の上に載るので赤系は地に沈み、
+// 緑は「可」に読めてしまう。並びは、続けて使う色どうし（隣と2つ隣）が
+// いちばん離れる順にしてある。帯には必ず名前を書くので、色は隣の帯と
+// 見分けるためだけに使う
 const PALETTE = [
-  "#f3c7c2", "#cfe0f5", "#f7e0b0", "#d4e8cf", "#e2d3ef",
-  "#f9d5e5", "#cfe9e7", "#e8dfc8", "#dcd6f0", "#f0dcc8",
+  "#c1deff", "#fee4a5", "#e4cfb7", "#dccbf9", "#b6eceb",
+  "#fecca7", "#c1cbf9", "#c4ecfe", "#e1e2b4", "#eecdec",
 ];
+// 帯1行ぶんの高さと文字の行高（style.css の .vtl / .vband と合わせる）
+const ROW_PX = 30;
+const BAND_LINE_PX = 18;
+const BAND_PAD_PX = 12;             // 上下の margin 2+2・padding 3+3・border 1+1
 
 let META = null;
 let LAST = null;
@@ -43,6 +51,7 @@ async function init() {
     META = await (await fetch("api/meta")).json();
   } catch (err) {
     $("meta").textContent = "サーバに接続できません。";
+    $("meta").classList.add("error");
     return;
   }
   syncRoutes();
@@ -189,8 +198,10 @@ async function onSubmit(ev) {
     render(LAST);
   } catch (err) {
     $("result").hidden = false;
+    // 前回の区分・注意・絞り込み・凡例を残すと、今回の入力の結果に見えてしまう
+    for (const id of ["badges", "warnings", "tlfilter", "legend"]) $(id).innerHTML = "";
     $("timeline").innerHTML =
-      `<p class="empty">判定に失敗しました: ` +
+      `<p class="error" role="alert">判定に失敗しました: ` +
       `${escapeHtml(err && err.message ? err.message : String(err))}</p>`;
   } finally {
     btn.disabled = false;
@@ -268,11 +279,13 @@ function render(data) {
     rangeBadge(data),
   ].filter(Boolean).join("");
 
+  // 区分の根拠は注意ではなく説明なので、注意（黄色）とは別の見た目で出す
+  const basis = data.vesselClassReason
+    ? `<div class="basis">区分の根拠: ${escapeHtml(data.vesselClassReason)}</div>` : "";
   const warn = [];
-  if (data.vesselClassReason) warn.push(`区分の根拠: ${data.vesselClassReason}`);
   if (useTable && data.categoryNote && !data.category) warn.push(data.categoryNote);
   (data.warnings || []).forEach((w) => warn.push(w));
-  $("warnings").innerHTML =
+  $("warnings").innerHTML = basis +
     warn.map((w) => `<div class="warn">${escapeHtml(w)}</div>`).join("") +
     // 切替予定表と読み比べる人向け。判定自体は真の管制時刻で行っている
     ((data.displacementNotes || []).length
@@ -467,7 +480,7 @@ function drawTimeline(data) {
       const to = rowOf.get(r.end - 1);
       if (!from || !to) continue;
       const b = r.blocker;
-      const color = COLORS.get(colorKey(date, b.key)) || "#e5e7eb";
+      const color = COLORS.get(colorKey(date, b.key)) || "#e2e8f0";
       // 必要間隔は基準表による判定（vessel）にしかない。信号側は label のみ
       const f = runFacts(lookup, r);
       const label = b.kind === "vessel"
@@ -477,17 +490,24 @@ function drawTimeline(data) {
         b.detail || label,
         f.role.length > 1 ? `この区間で ${f.role.join("→")} が入れ替わります` : "",
       ].filter(Boolean).join("\n");
+      // 帯が細いと名前が折り返すので、帯の高さに収まる行数までを出す。
+      // 行は最低 ROW_PX あるので、この見積もりより多く入ることはあっても
+      // 途中の行が半分だけ見えることはない
+      const lines = Math.max(1, Math.floor(
+        ((to - from + 1) * ROW_PX - BAND_PAD_PX) / BAND_LINE_PX));
+      // 色は background-color で入れる。background でまとめて書くと
+      // .vband.est の網掛け (background-image) まで消してしまう
       parts += `<div class="vband ${b.estimated ? "est" : ""}" ` +
         `style="grid-row:${from}/${to + 1};grid-column:${3 + r.lane};` +
-        `background:${color}" data-key="${escapeAttr(b.key)}" ` +
+        `background-color:${color}" data-key="${escapeAttr(b.key)}" ` +
         `title="${escapeAttr(tip)}">` +
-        `<span>${escapeHtml(label)}</span></div>`;
+        `<span style="-webkit-line-clamp:${lines}">${escapeHtml(label)}</span></div>`;
     }
 
     // 帯が無い日でも最後に伸びる列を置く。これが無いとグリッドが
     // 時刻＋状態ぶんの幅しか持たず、行が左端に固まって見える
     const cols = `var(--w-time) var(--w-stat) ` +
-      (lanes ? `repeat(${lanes}, minmax(90px, 1fr))` : `1fr`);
+      (lanes ? `repeat(${lanes}, minmax(var(--w-lane), 1fr))` : `1fr`);
     // data-day は日付チップの飛び先
     html += `<div class="vday-head" data-day="${dayKey(date)}">${dayLabel(date)}</div>` +
       `<div class="vtl" style="grid-template-columns:${cols}">${parts}</div>`;
@@ -575,7 +595,14 @@ function wireHighlighting() {
     if (el && !el.contains(ev.relatedTarget)) keysOf(el).forEach((k) => setHi(k, false));
   });
   root.addEventListener("click", (ev) => {
-    const row = ev.target.closest(".vrow[data-i]");
+    // 帯は行の上に重なっている。スマホ幅では行の半分近くを帯が覆うので、
+    // 帯を押したときはその下にある行を選ぶ（日付見出しの下に隠れた行まで
+    // 拾わないよう、帯を押したときに限る）
+    const row = ev.target.closest(".vrow[data-i]") ||
+      (ev.target.closest(".vband")
+        ? document.elementsFromPoint(ev.clientX, ev.clientY)
+          .find((n) => n.matches(".vrow[data-i]"))
+        : null);
     if (row) showDetail(Number(row.dataset.i), row);
   });
 }
@@ -585,7 +612,11 @@ function wireTabs() {
   const tabs = [...document.querySelectorAll("#tabs .tab")];
   tabs.forEach((btn) => {
     btn.addEventListener("click", () => {
-      tabs.forEach((b) => b.classList.toggle("active", b === btn));
+      tabs.forEach((b) => {
+        b.classList.toggle("active", b === btn);
+        if (b === btn) b.setAttribute("aria-current", "page");
+        else b.removeAttribute("aria-current");
+      });
       for (const b of tabs) $(`tab-${b.dataset.tab}`).hidden = b !== btn;
       if (btn.dataset.tab === "table") loadIntervalTable();
     });
@@ -599,7 +630,7 @@ async function loadIntervalTable() {
     IVTABLE = await (await fetch("api/table")).json();
   } catch (err) {
     $("ivTable").innerHTML =
-      `<p class="empty">基準表を取得できませんでした: ${escapeHtml(String(err))}</p>`;
+      `<p class="error" role="alert">基準表を取得できませんでした: ${escapeHtml(String(err))}</p>`;
     return;
   }
   drawIntervalTable(IVTABLE);

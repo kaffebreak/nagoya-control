@@ -3,20 +3,39 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#082244" />
 <title>名古屋港 管制判定</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23082244'/%3E%3Cg transform='translate(5 5) scale(.9167)' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1 .6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1'/%3E%3Cpath d='M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76'/%3E%3Cpath d='M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6'/%3E%3Cpath d='M12 10v4'/%3E%3Cpath d='M12 2v3'/%3E%3C/g%3E%3C/svg%3E" />
 <!-- 相対パス。/ でも /nagoya-control/ でも同じHTMLで動く -->
 <link rel="stylesheet" href="static/style.css" />
 </head>
 <body>
+
+<!-- 上の帯は3サイト共通の見た目。画面の切り替えもここに置く -->
+<header class="appbar">
+  <div class="appbar-in">
+    <span class="appbar-mark" aria-hidden="true">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1 .6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76"/><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/><path d="M12 10v4"/><path d="M12 2v3"/></svg>
+    </span>
+    <div class="appbar-titles">
+      <h1>名古屋港 管制判定</h1>
+      <p class="appbar-sub">航路を通航できる時間帯の判定</p>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="画面の切り替え">
+      <button type="button" class="tab active" data-tab="judge" aria-current="page">管制判定</button>
+      <button type="button" class="tab" data-tab="table">管制間隔表</button>
+    </nav>
+    <!-- 相対パス。/nagoya-control/ から開くと同じホストのメニュー (/) に戻る -->
+    <a class="appbar-link" href="../">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+      メニュー
+    </a>
+  </div>
+</header>
+
 <div class="wrap">
 
-  <h1>名古屋港 管制判定</h1>
   <p class="sub" id="meta">読み込み中…</p>
-
-  <nav class="tabs" id="tabs">
-    <button type="button" class="tab active" data-tab="judge">管制判定</button>
-    <button type="button" class="tab" data-tab="table">管制間隔表</button>
-  </nav>
 
   <!-- 判定結果は1000行を超えるので、入力を左に貼り付けておく。
        遠い日を見ながら諸元を変えて引き直す、という読み方ができる -->
