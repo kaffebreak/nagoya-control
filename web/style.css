@@ -738,6 +738,48 @@ table.iv th.xr, table.iv thead th.xc { background: var(--brand-100); color: var(
 
 .empty { color: var(--muted); font-size: var(--fs-label); }
 
+/* 判定前の案内 */
+.intro {
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.intro h2 { margin: 0 0 8px; color: var(--ink); }
+.intro p { margin: 0; line-height: 1.8; font-size: var(--fs-label); }
+
+/* 条件を書き換えた後の結果。押し直すまでは前の条件の結果なので薄くする */
+.stale-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  border-left: 3px solid var(--amber-500);
+  background: var(--est-bg);
+  color: var(--est-ink);
+  padding: 8px 12px;
+  border-radius: 0 6px 6px 0;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.stale-note[hidden] { display: none; }
+.stale-btn {
+  flex-shrink: 0;
+  width: auto;                  /* フォームのボタンは幅いっぱいが既定なので戻す */
+  padding: 5px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stale-btn:hover { background: var(--accent-strong); }
+#result.is-stale > :not(.stale-note),
+#detail.is-stale { opacity: .5; }
+
 /* ------------------------------------------------------------------ スマホ幅 */
 @media (max-width: 640px) {
   /* 1行目に名前とメニュー、2行目にタブ */

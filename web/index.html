@@ -59,7 +59,7 @@
           <select id="route" aria-label="使用水路（航路）" title="使用水路（航路）"></select>
           <span class="affix">
             <span class="affix-fix" id="berthFix">岸壁</span>
-            <input id="berth" value="D78" aria-label="岸壁" title="岸壁" />
+            <input id="berth" value="D78" required aria-label="岸壁" title="岸壁" />
           </span>
         </div>
         <p class="note" id="routeNote" hidden></p>
@@ -70,13 +70,13 @@
         <div class="frow">
           <span class="affix">
             <span class="affix-fix">LOA</span>
-            <input id="loa" type="number" value="199" min="1" step="1"
+            <input id="loa" type="number" value="199" min="1" step="any" required
                    aria-label="全長 (m)" title="全長 (m)" />
             <span class="affix-fix">m</span>
           </span>
           <span class="affix">
             <span class="affix-fix">GT</span>
-            <input id="gt" type="number" value="40000" min="0" step="100"
+            <input id="gt" type="number" value="40000" min="1" step="any" required
                    aria-label="総トン数 (t)" title="総トン数 (t)" />
             <span class="affix-fix">t</span>
           </span>
@@ -127,7 +127,19 @@
   </div>
 
   <div class="main">
+    <!-- 判定する前の右側。空白のままだと何をすればよいか分からない -->
+    <div class="panel intro" id="intro">
+      <h2>通航できる時間帯をここに出します</h2>
+      <p>左で対象船の航行と諸元を入れて「判定」を押してください。<br
+        >結果は10分ごとの枠で並び、枠を押すとその根拠が出ます。</p>
+    </div>
+
     <div class="panel" id="result" hidden>
+      <!-- 結果を出した後に条件を書き換えたときの注意。押し直すまで結果は前の条件のまま -->
+      <div class="stale-note" id="staleNote" role="status" hidden>
+        <span>条件を変えました。下の結果は前の条件のままです。</span>
+        <button type="submit" form="form" class="stale-btn">この条件で判定</button>
+      </div>
       <!-- 上から「区分と警告 → 絞り込みと日付 → 一枠ずつの可否と理由」の順に降りていく -->
       <div class="badges" id="badges"></div>
       <div id="warnings"></div>

@@ -25,6 +25,7 @@ let IVTABLE = null;                 // 管制間隔基準表（初回タブ表�
 let TLFILTER = "all";               // 縦タイムラインの絞り込み: all | ok
 let WORD = null;                    // 船種で変わる文言。render() で決める
 let HL = new Map();                 // 制約キー -> ハイライト対象要素。描画のたびに作り直す
+let JUDGED = null;                  // 今の結果を出したときの入力。今の入力と違えば結果は古い
 
 /* 管制船舶は管制を「取得」するが、管制対象船舶・対象外は管制を取得できる船
    ではないので「通航」。判定の中身は同じでも使える動詞が違うため、
@@ -65,6 +66,9 @@ async function init() {
   wireTip();
   wireWheelGuard();
   wireTabs();
+  // 入力を書き換えたら、出ている結果が古いことを示す（判定は押したときだけ）
+  $("form").addEventListener("input", syncStale);
+  $("form").addEventListener("change", syncStale);
 
   const t = META.table;
   $("meta").textContent =
@@ -122,6 +126,8 @@ async function syncMoveRoute() {
   if (seq !== MOVE_ROUTE_SEQ) return;   // 打ち返しが前後した古い応答は捨てる
 
   const sel = $("route");
+  // 航路を書き換えたら結果が古いかどうかも見直す
+  setTimeout(syncStale);
   if (info.waterwayFree) {
     sel.value = info.route;
     const [a, b] = info.faces;
@@ -168,14 +174,8 @@ async function errorMessage(res) {
   return raw;
 }
 
-async function onSubmit(ev) {
-  ev.preventDefault();
-  const btn = $("go");
-  btn.disabled = true;
-  btn.textContent = "判定中…";
-  $("detail").hidden = true;
-
-  const body = {
+function requestBody() {
+  return {
     kind: $("kind").value,
     route: $("route").value,
     berth: $("berth").value.trim(),
@@ -185,6 +185,26 @@ async function onSubmit(ev) {
     isRoro: $("roro").checked,
     hours: spanHours(),
   };
+}
+
+function syncStale() {
+  const stale = JUDGED !== null && !$("result").hidden &&
+    JSON.stringify(requestBody()) !== JUDGED;
+  $("staleNote").hidden = !stale;
+  $("result").classList.toggle("is-stale", stale);
+  $("detail").classList.toggle("is-stale", stale);
+}
+
+async function onSubmit(ev) {
+  ev.preventDefault();
+  const btn = $("go");
+  btn.disabled = true;
+  btn.textContent = "判定中…";
+  $("detail").hidden = true;
+  $("intro").hidden = true;
+
+  const body = requestBody();
+  JUDGED = null;
 
   try {
     const res = await fetch("api/judge", {
@@ -194,6 +214,7 @@ async function onSubmit(ev) {
     });
     if (!res.ok) throw new Error(await errorMessage(res));
     LAST = await res.json();
+    JUDGED = JSON.stringify(body);
     assignColors(LAST);
     render(LAST);
   } catch (err) {
@@ -206,6 +227,7 @@ async function onSubmit(ev) {
   } finally {
     btn.disabled = false;
     btn.textContent = "判定";
+    syncStale();
   }
 }
 
