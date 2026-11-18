@@ -196,7 +196,10 @@ input[type="radio"]:focus-visible {
    タブを切り替えても消えなくなる。明示的に打ち消す */
 #tab-judge[hidden] { display: none; }
 
-.side { position: sticky; top: 18px; }
+/* sticky は重なりの単位（スタッキングコンテキスト）を作るので、中の補足ツールチップの
+   z-index は左の枠の外では効かない。枠ごと右の判定結果（行・帯・日付見出しは最大 6）
+   より上に置かないと、右へはみ出したツールチップが判定結果の下に潜る */
+.side { position: sticky; top: 18px; z-index: 10; }
 .main { min-width: 0; }              /* グリッド子の既定 auto だと横に溢れる */
 
 @media (max-width: 1000px) {
