@@ -15,7 +15,11 @@
 
 学習時の注意:
   ・船名は必ず入航予定に照合して真の管制時刻に直してから対応付ける
-  ・照合できなかった標本は学習から除外し、件数を記録する
+  ・照合は保存のその場で行い、管制時刻・種別・岸壁をスナップショットに書き込む。
+    入航予定表（schedule_3.html）は「今から先」しか載せず、通過した船は消える。
+    学習時にあらためて引くと、過去のスナップショットはほぼ照合できない
+  ・照合できなかった標本は学習から除外し、件数を記録する。
+    同じ予定は5分ごとの保存に何十回も現れるので、件数は重複を除いて数える
   ・同時刻に複数船がいる区間は1つの窓に複数船が対応する。窓を船数で割らない
 """
 from __future__ import annotations
@@ -52,12 +56,48 @@ def _suiro_datetime(fetched_at: datetime, time_text: str) -> datetime:
     return when
 
 
-def snapshot(*, directory: Path = SNAPSHOT_DIR, force: bool = True) -> Path:
-    """現在の切替予定表と水路入航予定を1行JSONとして追記する。"""
+def _index_by_name(schedule: Iterable[Vessel]) -> dict[str, list[Vessel]]:
+    by_name: dict[str, list[Vessel]] = defaultdict(list)
+    for v in schedule:
+        by_name[v.name.strip().upper()].append(v)
+    return by_name
+
+
+def _match(by_name: dict[str, list[Vessel]], name: str,
+           when: datetime) -> Optional[Vessel]:
+    """船名と時刻から入航予定の1行を引く。同名船の別航海は MATCH_WINDOW で弾く。"""
+    cands = by_name.get(name.strip().upper())
+    if not cands:
+        return None
+    v = min(cands, key=lambda x: abs((x.when - when).total_seconds()))
+    if abs(v.when - when) > MATCH_WINDOW:
+        return None
+    return v
+
+
+def _current_schedule() -> list[Vessel]:
+    """保存時点の入航予定。取れなければ空（照合は学習時の照合に任せる）。"""
+    try:
+        return parse.parse_schedule(fetch.schedule().text,
+                                    reference=date.today()).vessels
+    except Exception:                                 # noqa: BLE001 収集の失敗は致命的でない
+        return []
+
+
+def snapshot(*, directory: Path = SNAPSHOT_DIR, force: bool = True,
+             schedule: Optional[Iterable[Vessel]] = None) -> Path:
+    """現在の切替予定表と水路入航予定を1行JSONとして追記する。
+
+    水路入航予定の各船は、その場で入航予定に照合して管制時刻・種別・岸壁を
+    添えておく（後から引くと、通過済みの船は予定表から消えている）。
+    """
     directory.mkdir(parents=True, exist_ok=True)
     fetched_at = datetime.now()
     page = fetch.control(force=force)
     parsed = parse.parse_control(page.text)
+    by_name = _index_by_name(
+        schedule if schedule is not None else _current_schedule()
+    )
 
     # suiro.txt の取得に失敗しても切替予定表の蓄積は続ける
     suiro: list[dict] = []
@@ -65,12 +105,21 @@ def snapshot(*, directory: Path = SNAPSHOT_DIR, force: bool = True) -> Path:
         for e in parse.parse_suiro(fetch.suiro(force=force).text):
             if not e.name or not e.time_text:
                 continue
-            suiro.append({
+            when = _suiro_datetime(fetched_at, e.time_text)
+            rec = {
                 "name": e.name,
-                "when": _suiro_datetime(fetched_at, e.time_text).isoformat(),
+                "when": when.isoformat(),
                 "waterway": e.waterway,
                 "is_arrival": e.is_arrival,
-            })
+            }
+            v = _match(by_name, e.name, when)
+            if v is not None:
+                rec["control"] = {
+                    "when": v.when.isoformat(),
+                    "kind": v.kind,
+                    "berth": v.berth,
+                }
+            suiro.append(rec)
     except Exception:                                 # noqa: BLE001 収集の失敗は致命的でない
         pass
 
@@ -103,6 +152,8 @@ class SuiroSample:
     when: datetime
     waterway: str = ""
     is_arrival: bool = False
+    # 保存時に入航予定から引いた管制側の船。古いスナップショットには無い
+    control: Optional[Vessel] = None
 
 
 @dataclass
@@ -110,6 +161,17 @@ class Snapshot:
     fetched_at: Optional[datetime]
     control: parse.ControlParse
     suiro: list[SuiroSample] = field(default_factory=list)
+
+
+def _control_vessel(e: dict) -> Optional[Vessel]:
+    c = e.get("control")
+    if not isinstance(c, dict):
+        return None
+    try:
+        return Vessel(name=e["name"], when=datetime.fromisoformat(c["when"]),
+                      kind=c["kind"], route="", berth=c.get("berth", ""), loa=0.0)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def load_snapshots(directory: Path = SNAPSHOT_DIR) -> list[Snapshot]:
@@ -144,6 +206,7 @@ def load_snapshots(directory: Path = SNAPSHOT_DIR) -> list[Snapshot]:
                     when=datetime.fromisoformat(e["when"]),
                     waterway=e.get("waterway", ""),
                     is_arrival=bool(e.get("is_arrival")),
+                    control=_control_vessel(e),
                 )
                 for e in rec.get("suiro", [])
                 if e.get("name") and e.get("when")
@@ -197,41 +260,41 @@ def learn(
     そのものなので所要時間の標本にはならない（モジュール冒頭の説明を参照）。
     """
     snaps = list(snapshots if snapshots is not None else load_snapshots())
-    by_name: dict[str, list[Vessel]] = defaultdict(list)
-    for v in schedule:
-        by_name[v.name.strip().upper()].append(v)
+    by_name = _index_by_name(schedule)
 
     samples: dict[str, list[int]] = defaultdict(list)
     res = LearnResult()
-    seen: set[tuple] = set()
+    latest: dict[tuple, tuple[str, int]] = {}
+    # 同じ予定は5分ごとの保存に何十回も現れる。除外も1件として数える
+    rejected: set[tuple] = set()
 
     for snap in snaps:
         for entry in snap.suiro:
             key = entry.name.strip().upper()
-            cands = by_name.get(key)
-            if not cands:
-                res.unmatched += 1
-                continue
-            v = min(cands, key=lambda x: abs((x.when - entry.when).total_seconds()))
-            if abs(v.when - entry.when) > MATCH_WINDOW:
-                res.unmatched += 1
+            # 保存時に照合済みならそれを使う。無ければ今の予定表で引く（古い保存分）
+            v = entry.control or _match(by_name, key, entry.when)
+            if v is None:
+                rejected.add((key, entry.when))
                 continue
 
             delta = int((entry.when - v.when).total_seconds() // 60)
             if not (MIN_OFFSET_MINUTES <= delta <= MAX_OFFSET_MINUTES):
-                res.unmatched += 1
-                res.notes.append(
-                    f"範囲外のため除外 {entry.name}: 管制 {v.when:%m/%d %H:%M} → "
-                    f"水路入航 {entry.when:%H:%M}（{delta}分）"
-                )
+                if (key, entry.when) not in rejected:
+                    rejected.add((key, entry.when))
+                    res.notes.append(
+                        f"範囲外のため除外 {entry.name}: 管制 {v.when:%m/%d %H:%M} → "
+                        f"水路入航 {entry.when:%H:%M}（{delta}分）"
+                    )
                 continue
 
-            dedupe = (key, v.when, entry.when)
-            if dedupe in seen:
-                continue
-            seen.add(dedupe)
-            samples[_bucket(v)].append(delta)
-            res.matched += 1
+            # 1航海につき1標本。水路入航の見込みは保存ごとに少し動くので、
+            # 時刻の近い後の保存（スナップショットは古い順）で上書きする
+            latest[(key, v.when)] = (_bucket(v), delta)
+
+    for bucket, delta in latest.values():
+        samples[bucket].append(delta)
+    res.matched = len(latest)
+    res.unmatched = len(rejected)
 
     # 押し出し（同時刻取得が次の5分行へずれる現象）は切替予定表側でしか判らない
     for snap in snaps:
