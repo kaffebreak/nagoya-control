@@ -1,0 +1,102 @@
+"""スナップショットの照合と、所要時間の学習。"""
+from __future__ import annotations
+
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from harbor import collector, fetch, parse  # noqa: E402
+from harbor.models import Vessel  # noqa: E402
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+REFERENCE = date(2026, 8, 15)
+
+
+@pytest.fixture(scope="module")
+def scheduled():
+    html = (FIXTURES / "schedule_3.html").read_text(encoding="utf-8")
+    return parse.parse_schedule(html, reference=REFERENCE).vessels
+
+
+class _FixedNow(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 8, 15, 0, 0)
+
+
+@pytest.fixture
+def offline(monkeypatch):
+    def page(name):
+        text = (FIXTURES / name).read_text(encoding="utf-8")
+        return lambda **kw: fetch.Page(url=name, text=text, fetched_at=0.0)
+
+    monkeypatch.setattr(fetch, "control", page("control.html"))
+    monkeypatch.setattr(fetch, "suiro", page("suiro.txt"))
+    monkeypatch.setattr(collector, "datetime", _FixedNow)
+
+
+def _sample(name, when, control=None):
+    return collector.SuiroSample(name=name, when=when, control=control)
+
+
+def _snap(*samples):
+    return collector.Snapshot(fetched_at=None, control=parse.ControlParse(),
+                              suiro=list(samples))
+
+
+def _dep(name, when, berth="TS2"):
+    return Vessel(name=name, when=when, kind="出港", route="東", berth=berth, loa=300)
+
+
+def test_snapshot_records_control_time(tmp_path, offline, scheduled):
+    """保存の時点で入航予定に照合し、管制時刻を書き込んでおく。"""
+    collector.snapshot(directory=tmp_path, schedule=scheduled)
+    snaps = collector.load_snapshots(tmp_path)
+    one = next(e for e in snaps[0].suiro if e.name == "ONE MODERN")
+    assert one.control is not None
+    assert one.control.when == datetime(2026, 8, 15, 4, 0)
+    assert one.control.kind == "出港"
+
+
+def test_learn_uses_recorded_control_after_ship_left_schedule(tmp_path, offline, scheduled):
+    """通過済みで今の予定表から消えた船も、保存時の照合で標本になる。"""
+    collector.snapshot(directory=tmp_path, schedule=scheduled)
+    res = collector.learn([], collector.load_snapshots(tmp_path))
+    assert res.matched >= 1
+    assert res.offsets["出港:ts"]["minutes"] == 55
+
+
+def test_snapshot_without_schedule_still_saves(tmp_path, offline):
+    collector.snapshot(directory=tmp_path, schedule=[])
+    snaps = collector.load_snapshots(tmp_path)
+    assert snaps[0].suiro and all(e.control is None for e in snaps[0].suiro)
+
+
+def test_old_snapshots_fall_back_to_current_schedule():
+    when = datetime(2026, 8, 15, 4, 0)
+    res = collector.learn([_dep("ONE MODERN", when)],
+                          [_snap(_sample("ONE MODERN", when + timedelta(minutes=55)))])
+    assert res.matched == 1 and res.unmatched == 0
+
+
+def test_unmatched_counted_once_across_snapshots():
+    """同じ予定は5分ごとの保存に何十回も現れる。除外は1件と数える。"""
+    entry = _sample("GHOST", datetime(2026, 8, 15, 4, 0))
+    res = collector.learn([], [_snap(entry) for _ in range(100)])
+    assert res.unmatched == 1
+    assert res.matched == 0
+
+
+def test_one_sample_per_voyage_even_if_entry_time_drifts():
+    """水路入航の見込みが保存ごとに動いても、1航海は1標本。後の保存を採る。"""
+    when = datetime(2026, 8, 15, 4, 0)
+    ctl = _dep("ONE MODERN", when)
+    snaps = [_snap(_sample("ONE MODERN", when + timedelta(minutes=m), ctl))
+             for m in (50, 52, 55)]
+    res = collector.learn([], snaps)
+    assert res.matched == 1
+    assert res.offsets["出港:ts"] == {"minutes": 55, "n": 1}
