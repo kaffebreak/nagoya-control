@@ -98,7 +98,7 @@ def test_all_move_routes_are_accepted(client, route):
     ("D77→D6", True, "なし"),      # 金城水域側 → 弥冨ふ頭。双方が金城水域に面する
     ("J5→G1", True, "なし"),       # 北浜ふ頭の中
     ("D53→D77", False, None),      # 同じ金城ふ頭でも面が違うので水路に出る
-    ("F14→C5", None, None),        # F14 は東からも西からも入れるので面を決められない
+    ("V2→C5", None, None),         # V2 は空見ふ頭のどちらの面かの裏付けが無い
 ])
 def test_move_route_endpoint(client, berth, free, route):
     res = client.get("/api/move-route", params={"berth": berth})
@@ -247,7 +247,7 @@ def test_waterway_free_move_accepts_route_none(client):
 def test_unbacked_berth_pair_rejects_route_none(client):
     """面の裏付けが無い岸壁で「なし」は断定できないので400（推測しない）。"""
     res = client.post("/api/judge", json={
-        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "F14→D94", "loa": 200,
+        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "V2→C5", "loa": 200,
     })
     assert res.status_code == 400
     assert "言い切れません" in res.json()["detail"]

@@ -115,7 +115,10 @@ def test_pdf_worked_example(tbl):
     ("TS1", berths.TS), ("TS2", berths.TS),
     ("K5", berths.EAST_LK), ("L2", berths.EAST_LK),
     ("F11", berths.EAST), ("F13", berths.EAST),
-    ("F8", berths.NORTH), ("F14", berths.NORTH),
+    ("F8", berths.NORTH), ("F14", berths.EAST),      # F14 は F11・F13 の並び
+    ("D3", berths.NORTH),                             # ガーデンふ頭。弥冨ではない
+    ("D1", berths.UNKNOWN), ("D9", berths.UNKNOWN),   # 所在を確かめていない1桁の D
+    ("D7", berths.WEST),
     ("C5", berths.NORTH), ("I6", berths.NORTH), ("D57", berths.NORTH),
     ("D78", berths.KINJO), ("D94", berths.KINJO), ("R3", berths.KINJO),
     ("D99", berths.TIMBER), ("U2", berths.UGISHI),
@@ -232,8 +235,11 @@ def test_non_w_hyphens_are_dropped_too(legacy, canonical):
     ("J5→D83", False),    # 北浜ふ頭 → 金城水域側。東水路を通る
     # 面の裏付けが無い岸壁は判定しない
     ("V2→C5", None),      # V2 は空見ふ頭のどちらの面かの裏付けが無い
-    ("F14→C5", None),     # F14 は東からも西からも入れるので面を決められない
-    ("F14→F14", True),    # ただし同じ岸壁での付け替えは面によらず水路に出ない
+    ("V2→V2", True),      # ただし同じ岸壁での付け替えは面によらず水路に出ない
+    ("F14→F11", True),    # F14 は F11・F13 と同じ並び
+    ("F14→C5", False),
+    ("D77→D3", False),    # D3 はガーデンふ頭。弥冨（金城水域に面する）と混同しない
+    ("D77→D1", None),     # 所在を確かめていない岸壁は判定しない
     ("D53", None),        # 移動ではない
 ])
 def test_move_waterway_free(berth, expected):
