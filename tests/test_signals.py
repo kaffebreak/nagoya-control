@@ -1,6 +1,7 @@
 """信号窓の組み立て、船名の押し出し解決、6時間より先の推定。"""
 from __future__ import annotations
 
+import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -156,7 +157,8 @@ def test_ts_departure_offset_depends_on_waterway():
 
 @pytest.mark.parametrize("route, way", [
     ("東", "東"), ("西", "西"), ("北", "北"), ("", ""),
-    ("東北", "東"), ("西北", "西"), ("北東", "東"),   # 北航路経由でも文は東西の水路を述べる
+    ("東北", "東"), ("西北", "西"),                    # 入港は港外から東西の水路へ
+    ("北東", "北"),                                    # 北の岸壁からの出港は北水路が先
     ("西東", "東"), ("東西", "東"),                    # TS の大回り
 ])
 def test_entry_waterway(route, way):
@@ -166,8 +168,28 @@ def test_entry_waterway(route, way):
 def test_unseen_waterway_falls_back_to_area():
     v = Vessel(name="A", when=datetime(2026, 8, 15, 9, 0), kind="出港",
                route="西", berth="K5", loa=300)
-    assert signals.offset_key(v) == "出港:east_lk:西"
+    assert signals.offset_keys(v) == [
+        "出港:east_lk/LK岸壁:西", "出港:east_lk:西", "出港:east_lk", "出港:*"]
     assert signals.transit_offset(v).minutes == 20
+
+
+def test_face_level_offset_wins_over_area(tmp_path, monkeypatch):
+    """面の標本があれば、エリアをまとめた値より優先する。"""
+    path = tmp_path / "transit_offsets.json"
+    path.write_text(json.dumps({
+        "出港:north:北": {"minutes": 15, "n": 9},
+        "出港:north/新宝:北": {"minutes": 20, "n": 4},
+    }, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(signals, "OFFSETS_FILE", path)
+
+    def dep(berth):
+        return signals.transit_offset(
+            Vessel(name="A", when=datetime(2026, 8, 15, 9, 0), kind="出港",
+                   route="北東", berth=berth, loa=200)
+        ).minutes
+
+    assert dep("I5") == 20         # 新宝ふ頭
+    assert dep("BW") == 15         # 潮見ふ頭は面の標本が無いのでエリアの値
 
 
 def test_offsets_are_flagged_as_estimated():

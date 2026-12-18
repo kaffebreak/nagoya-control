@@ -115,7 +115,10 @@ def test_pdf_worked_example(tbl):
     ("TS1", berths.TS), ("TS2", berths.TS),
     ("K5", berths.EAST_LK), ("L2", berths.EAST_LK),
     ("F11", berths.EAST), ("F13", berths.EAST),
-    ("F8", berths.NORTH), ("F14", berths.NORTH),
+    ("F8", berths.NORTH), ("F14", berths.EAST),      # F14 は F11・F13 の並び
+    ("D3", berths.NORTH),                             # ガーデンふ頭。弥冨ではない
+    ("D1", berths.UNKNOWN), ("D9", berths.UNKNOWN),   # 所在を確かめていない1桁の D
+    ("D7", berths.WEST),
     ("C5", berths.NORTH), ("I6", berths.NORTH), ("D57", berths.NORTH),
     ("D78", berths.KINJO), ("D94", berths.KINJO), ("R3", berths.KINJO),
     ("D99", berths.TIMBER), ("U2", berths.UGISHI),
@@ -232,8 +235,11 @@ def test_non_w_hyphens_are_dropped_too(legacy, canonical):
     ("J5→D83", False),    # 北浜ふ頭 → 金城水域側。東水路を通る
     # 面の裏付けが無い岸壁は判定しない
     ("V2→C5", None),      # V2 は空見ふ頭のどちらの面かの裏付けが無い
-    ("F14→C5", None),     # F14 は東からも西からも入れるので面を決められない
-    ("F14→F14", True),    # ただし同じ岸壁での付け替えは面によらず水路に出ない
+    ("V2→V2", True),      # ただし同じ岸壁での付け替えは面によらず水路に出ない
+    ("F14→F11", True),    # F14 は F11・F13 と同じ並び
+    ("F14→C5", False),
+    ("D77→D3", False),    # D3 はガーデンふ頭。弥冨（金城水域に面する）と混同しない
+    ("D77→D1", None),     # 所在を確かめていない岸壁は判定しない
     ("D53", None),        # 移動ではない
 ])
 def test_move_waterway_free(berth, expected):
@@ -698,3 +704,41 @@ def test_slots_are_ten_minutes():
 def test_data_quality_warning_is_raised(scheduled):
     """NEW CENTURY 1 の二重登録を検出できていること。"""
     assert any("NEW CENTURY 1" in w for w in scheduled.warnings)
+
+
+# ------------------------------------------------------------ 岸壁の一覧
+def test_listed_berths_carry_pier_name():
+    """所在を確かめた岸壁は一覧にあり、ふ頭名を持つ。"""
+    assert berths.is_listed("D78") and berths.pier_of("D78") == "金城ふ頭（金城水域側）"
+    assert berths.is_listed("W-78")            # 予定表の表記でも同じ岸壁
+    assert berths.pier_of("D3") == "ガーデンふ頭"
+    assert berths.unlisted_note("D78") is None
+
+
+def test_pier_list_has_no_duplicates_and_matches_rules_area():
+    """一覧の岸壁は重複せず、エリアは形からの規則と食い違わない（D3 を除く）。
+
+    食い違うなら、一覧か規則のどちらかが間違っている。D3 は規則に個別の行がある。
+    """
+    codes = [b for p in berths.piers() for b in p.berths]
+    assert len(codes) == len(set(codes)) == 45
+    for p in berths.piers():
+        for code in p.berths:
+            by_rule = next((r for r in berths._rules() if r.pattern.match(code)), None)
+            assert by_rule is not None, code
+            assert (by_rule.area, by_rule.face or p.face) == (p.area, p.face), code
+
+
+def test_unlisted_berth_is_guessed_and_says_so():
+    """一覧にない岸壁は形から推測するが、黙って使わない。"""
+    assert not berths.is_listed("D55")
+    assert berths.area_of("D55") == berths.NORTH          # 規則 D50〜D62
+    assert "岸壁一覧にありません" in berths.unlisted_note("D55")
+    assert "北エリア" in berths.unlisted_note("D55")
+    assert "エリアも分かりません" in berths.unlisted_note("D1")
+
+
+def test_unlisted_notes_split_moves_and_dedupe():
+    notes = berths.unlisted_notes(["D55", "D57→D55", "I6", "D1→C5", "W-55"])
+    assert len(notes) == 2
+    assert notes[0].startswith("D1 ") and notes[1].startswith("D55 ")

@@ -89,6 +89,11 @@ def cmd_check(args) -> int:
     print(f"データ品質の警告    : {len(res.warnings)}")
     for w in res.warnings:
         print(f"  {w}")
+    # 形から推測した岸壁。所在を確かめて data/berths.yaml の piers に足す
+    unlisted = berths.unlisted_notes(v.berth for v in res.vessels)
+    print(f"岸壁一覧にない岸壁  : {len(unlisted)}")
+    for w in unlisted:
+        print(f"  {w}")
     return 1 if unknown or offgrid else 0
 
 

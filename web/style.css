@@ -288,7 +288,10 @@ button:disabled { opacity: .55; cursor: default; }
   font-variant-numeric: tabular-nums;
 }
 .affix input:focus { outline: none; }
-#berth { width: 8.5em; }
+#berth, #berthTo { width: 4.4em; }
+#berthToWrap[hidden] { display: none; }
+/* 一覧にない岸壁は推測で扱うので、ふ頭名の表示より目立たせる */
+.note.is-guess { color: var(--est-ink); }
 #loa { width: 4.2em; }
 #gt  { width: 5.6em; }
 

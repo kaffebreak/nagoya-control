@@ -98,7 +98,7 @@ def test_all_move_routes_are_accepted(client, route):
     ("D77→D6", True, "なし"),      # 金城水域側 → 弥冨ふ頭。双方が金城水域に面する
     ("J5→G1", True, "なし"),       # 北浜ふ頭の中
     ("D53→D77", False, None),      # 同じ金城ふ頭でも面が違うので水路に出る
-    ("F14→C5", None, None),        # F14 は東からも西からも入れるので面を決められない
+    ("V2→C5", None, None),         # V2 は空見ふ頭のどちらの面かの裏付けが無い
 ])
 def test_move_route_endpoint(client, berth, free, route):
     res = client.get("/api/move-route", params={"berth": berth})
@@ -247,7 +247,7 @@ def test_waterway_free_move_accepts_route_none(client):
 def test_unbacked_berth_pair_rejects_route_none(client):
     """面の裏付けが無い岸壁で「なし」は断定できないので400（推測しない）。"""
     res = client.post("/api/judge", json={
-        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "F14→D94", "loa": 200,
+        **CONTROLLED, "kind": "移動", "route": "なし", "berth": "V2→C5", "loa": 200,
     })
     assert res.status_code == 400
     assert "言い切れません" in res.json()["detail"]
@@ -366,3 +366,33 @@ def test_fetch_failure_is_reported_as_502(monkeypatch):
     res = TestClient(server.api).get("/api/schedule")
     assert res.status_code == 502
     assert "取得できませんでした" in res.json()["detail"]
+
+
+# ------------------------------------------------------------ 岸壁の一覧
+def test_meta_lists_piers_for_the_berth_field(client):
+    piers = client.get("/api/meta").json()["piers"]
+    by_name = {p["name"]: p for p in piers}
+    assert by_name["ガーデンふ頭"]["berths"] == ["D3"]
+    assert by_name["弥冨ふ頭"]["berths"] == ["D6", "D7"]
+    assert "F14" in by_name["東海元浜ふ頭（東航路側）"]["berths"]
+
+
+@pytest.mark.parametrize("berth,listed,known,pier", [
+    ("D78", True, True, "金城ふ頭（金城水域側）"),
+    ("c-5", True, True, "新宝ふ頭"),          # 表記の揺れは吸収する
+    ("D55", False, True, ""),                 # 一覧に無いが形から北エリア
+    ("D1", False, False, ""),                 # 所在を確かめていない
+])
+def test_berth_info_endpoint(client, berth, listed, known, pier):
+    out = client.get("/api/berth-info", params={"berth": berth}).json()
+    assert (out["listed"], out["known"], out["pier"]) == (listed, known, pier)
+    assert (out["note"] is None) == listed
+
+
+def test_judge_warns_when_berth_is_not_listed(client):
+    """一覧にない岸壁で判定したら、推測であることを結果にも出す。"""
+    res = client.post("/api/judge", json={**CONTROLLED, "route": "北東", "berth": "D55"})
+    assert res.status_code == 200
+    assert any("D55 は岸壁一覧にありません" in w for w in res.json()["warnings"])
+    listed = client.post("/api/judge", json={**CONTROLLED, "route": "北東", "berth": "D57"})
+    assert not any("岸壁一覧" in w for w in listed.json()["warnings"])

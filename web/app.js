@@ -55,9 +55,13 @@ async function init() {
     $("meta").classList.add("error");
     return;
   }
+  fillBerthList();
   syncRoutes();
   $("kind").addEventListener("change", syncRoutes);
-  $("berth").addEventListener("input", debounceMoveRoute);
+  for (const id of ["berth", "berthTo"]) {
+    $(id).addEventListener("input", debounceMoveRoute);
+    $(id).addEventListener("input", debounceBerthNote);
+  }
   $("form").addEventListener("submit", onSubmit);
   $("spanAll").addEventListener("change", syncSpan);
   $("spanHours").addEventListener("change", syncSpan);
@@ -84,15 +88,68 @@ function syncRoutes() {
   // 項目ごとの可視ラベルを畳んだので、移動のときの「移動元→移動先」書式は
   // 前置きラベルで伝える。placeholder には置けない（下で必ず値を入れるため
   // 空にならず、placeholder は一度も表示されない）
+  // 移動は移動元と移動先を別の欄で選ぶ。1つの欄に「D57→I6」と打つ形だと
+  // 候補から選べず、矢印の打ち間違いも起きる
   const move = kind === "移動";
   const berth = $("berth");
-  const label = move ? "移動元→先" : "岸壁";
-  $("berthFix").textContent = label;
-  berth.title = move ? "移動元→移動先の岸壁" : "岸壁";
+  $("berthFix").textContent = move ? "移動元" : "岸壁";
+  berth.title = move ? "移動元の岸壁" : "岸壁";
   berth.setAttribute("aria-label", berth.title);
-  if (move && !berth.value.includes("→")) berth.value = "D57→I6";
-  if (!move && berth.value.includes("→")) berth.value = "D78";
+  $("berthToWrap").hidden = !move;
+  $("berthTo").required = move;
   syncMoveRoute();
+  syncBerthNote();
+}
+
+/* 岸壁欄の候補。所在を確かめた岸壁だけを、ふ頭名を添えて出す */
+function fillBerthList() {
+  $("berthList").innerHTML = ((META && META.piers) || []).map((p) =>
+    p.berths.map((b) =>
+      `<option value="${escapeHtml(b)}" label="${escapeHtml(p.name)}"></option>`
+    ).join("")).join("");
+}
+
+/* サーバへ送る岸壁。移動は「移動元→移動先」にまとめる */
+function berthValue() {
+  const src = $("berth").value.trim();
+  if ($("kind").value !== "移動") return src;
+  const dst = $("berthTo").value.trim();
+  return dst ? `${src}→${dst}` : src;
+}
+
+/* 打った岸壁がどのふ頭として扱われるかを欄の下に出す。一覧にない岸壁は
+   岸壁名の形からの推測になるので、そのことを判定の前に見せる */
+let BERTH_NOTE_SEQ = 0;
+let BERTH_NOTE_TIMER = 0;
+
+function debounceBerthNote() {
+  clearTimeout(BERTH_NOTE_TIMER);
+  BERTH_NOTE_TIMER = setTimeout(syncBerthNote, 250);
+}
+
+async function syncBerthNote() {
+  const note = $("berthNote");
+  const move = $("kind").value === "移動";
+  const codes = [$("berth").value.trim()].concat(move ? [$("berthTo").value.trim()] : [])
+    .filter(Boolean);
+  const seq = ++BERTH_NOTE_SEQ;
+  let infos;
+  try {
+    infos = await Promise.all(codes.map(async (c) =>
+      (await fetch(`api/berth-info?berth=${encodeURIComponent(c)}`)).json()));
+  } catch (err) {
+    note.hidden = true;
+    return;
+  }
+  if (seq !== BERTH_NOTE_SEQ) return;   // 打ち返しが前後した古い応答は捨てる
+  if (!infos.length) { note.hidden = true; return; }
+
+  const guess = infos.some((i) => !i.listed);
+  note.textContent = guess
+    ? infos.filter((i) => !i.listed).map((i) => i.note).join("　")
+    : infos.map((i) => `${i.berth}：${i.pier}`).join(" → ");
+  note.classList.toggle("is-guess", guess);
+  note.hidden = false;
 }
 
 /* 港内移動は岸壁ペアだけで「どの管制水路にも進入しない」と決まることがある
@@ -108,7 +165,7 @@ function debounceMoveRoute() {
 
 async function syncMoveRoute() {
   const note = $("routeNote");
-  const berth = $("berth").value.trim();
+  const berth = berthValue();
   if ($("kind").value !== "移動" || !berth.includes("→")) {
     note.hidden = true;
     return;
@@ -178,7 +235,7 @@ function requestBody() {
   return {
     kind: $("kind").value,
     route: $("route").value,
-    berth: $("berth").value.trim(),
+    berth: berthValue(),
     loa: Number($("loa").value),
     grossTons: Number($("gt").value),
     isTanker: $("tanker").checked,
