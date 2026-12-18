@@ -110,6 +110,7 @@ def _vessel_json(v: Vessel) -> dict:
         "loa": v.loa,
         "grossTons": v.gross_tons,
         "area": berths.area_jp(berths.area_of(v.berth_from or v.berth_to)),
+        "pier": berths.pier_of(v.berth_from or v.berth_to),
         "category": str(cat.category) if cat.category else None,
         "categoryNote": cat.reason,
         "vesselClass": cls.kind,
@@ -123,6 +124,11 @@ def meta() -> dict:
     tbl = table_mod.load()
     return {
         "routesByKind": ROUTES_BY_KIND,
+        # 所在を確かめた岸壁。画面の岸壁欄はここから選ぶ
+        "piers": [
+            {"name": p.name, "area": berths.area_jp(p.area), "berths": list(p.berths)}
+            for p in berths.piers()
+        ],
         "table": {"rows": tbl.shape[0], "cols": tbl.shape[1], "cells": len(tbl)},
         "rowCategories": [f"{c.group}/{c.label}" for c in tbl.rows],
         "colCategories": [f"{c.group}/{c.label}" for c in tbl.cols],
@@ -130,6 +136,24 @@ def meta() -> dict:
         "signalCodes": signal_rules.ALL_CODES,
         "signalNames": signal_rules.SIGNAL_JP,
         "stations": list(signals.STATION_WATERWAY),
+    }
+
+
+@api.get("/api/berth-info")
+def berth_info(berth: str = "") -> dict:
+    """岸壁がどのふ頭・エリアとして扱われるか。対象船フォームが入力のたびに引く。
+
+    一覧にない岸壁は形からの推測になるので、note でそのことを伝える。
+    """
+    code = berths.normalize(berth)
+    area = berths.area_of(code)
+    return {
+        "berth": code,
+        "listed": berths.is_listed(code),
+        "known": area != berths.UNKNOWN,
+        "pier": berths.pier_of(code),
+        "area": berths.area_jp(area),
+        "note": berths.unlisted_note(code),
     }
 
 
@@ -187,7 +211,7 @@ def schedule() -> dict:
         "fetchedAt": datetime.fromtimestamp(page.fetched_at).isoformat(),
         "fromCache": page.from_cache,
         "count": len(res.vessels),
-        "warnings": res.warnings,
+        "warnings": res.warnings + berths.unlisted_notes(v.berth for v in res.vessels),
         "vessels": [_vessel_json(v) for v in res.vessels],
     }
 
@@ -346,7 +370,9 @@ def do_judge(req: JudgeRequest) -> dict:
         "unknown": cat.unknown,
         "start": start.isoformat(),
         "end": end.isoformat(),
-        "warnings": list(res.warnings) + range_warnings,
+        # 一覧にない岸壁は形からの推測で判定している。対象船の岸壁を先に出す
+        "warnings": list(res.warnings) + range_warnings + berths.unlisted_notes(
+            [berth] + [v.berth for v in sched]),
         "slots": [],
         "mode": None,
         # 切替予定表の「船名が次の5分行へ押し出された」ことによる表示ずれ。

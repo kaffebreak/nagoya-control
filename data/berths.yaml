@@ -1,6 +1,14 @@
 # 岸壁 → エリア対応表
 #
-# 上から順に評価し、最初にマッチしたルールを採用する。
+# 2段になっている。
+#   piers  所在を確かめた岸壁の一覧。画面の岸壁欄はここから選ぶ。こちらが優先。
+#   rules  一覧にない岸壁を岸壁名の形から推測する規則。推測で判定したときは
+#          「岸壁一覧にない」と警告を出すので、所在が分かったら piers に足す。
+#
+# 規則だけに頼ると、形が似た別の岸壁を取り違えても気づけない
+# （「D＋1桁は弥冨」という規則が、ガーデンふ頭の D3 を弥冨にしていた）。
+#
+# rules は上から順に評価し、最初にマッチしたルールを採用する。
 # pattern は岸壁名（例 "D78", "TS1", "C5", "BW"）全体に対する正規表現。
 # 入航予定データは今も "W" 表記・ハイフン付き表記（例 "W-6", "C-5"）で届くが、
 # harbor.berths.normalize() が W→D の読み替えとハイフン除去を済ませてから
@@ -31,6 +39,101 @@
 #   金   : D70〜D85, D90〜D94, R1〜R3（金城水域の岸壁）
 #   U岸  : U1〜U7
 # それ以外は入航予定データ159件の到達経路から導出（README「岸壁エリアの根拠」参照）。
+
+# 所在を確かめた岸壁。name は画面に出すふ頭名、berths はハイフン無し・D表記。
+# area / face / faces_kinjo の意味は上のとおり（face の文字列は蓄積した
+# 所要時間の区分にも使うので、変えるときは state/transit_offsets.json も見直す）。
+# 出どころ: 2026-08 の入航予定159件と 2026-12-15〜18 の水路入航予定に出た39岸壁、
+# および下の rules の注記に名前がある6岸壁。2026-12-19 に利用者が一覧を確認。
+piers:
+  - name: 飛島ふ頭（TS岸壁）
+    area: ts
+    face: 飛島
+    faces_kinjo: true
+    berths: [TS1, TS2]
+
+  - name: L,K岸壁
+    area: east_lk
+    face: LK岸壁
+    berths: [K5, L1, L2]
+
+  - name: 東海元浜ふ頭（東航路側）
+    area: east
+    face: 東海元浜東航路側
+    berths: [F11, F13, F14]
+
+  - name: 北浜ふ頭
+    area: east
+    face: 北浜
+    berths: [G1, J5, J7, JS, JT]
+
+  - name: ガーデンふ頭
+    area: north
+    face: ガーデン
+    berths: [D3]
+
+  - name: 金城ふ頭（北航路側）
+    area: north
+    face: 金城北航路側
+    berths: [D53, D54, D56, D57, D59]
+
+  - name: 東海元浜ふ頭（北航路側）
+    area: north
+    face: 東海元浜北航路側
+    berths: [F6, F8]
+
+  - name: 新宝ふ頭
+    area: north
+    face: 新宝
+    berths: [C5, I5, I6]
+
+  - name: 潮見ふ頭
+    area: north
+    face: 潮見
+    berths: [BW, BH2]
+
+  - name: 空見ふ頭
+    area: north
+    face: 空見
+    berths: [S5]
+
+  - name: 金城ふ頭（金城水域側）
+    area: kinjo
+    face: 金城水域側
+    faces_kinjo: true
+    berths: [D77, D78, D81, D85, D92, D93, D94]
+
+  - name: 飛島ふ頭（金城水域側）
+    area: kinjo
+    face: 飛島金城水域側
+    faces_kinjo: true
+    berths: [R1, R3]
+
+  # 空見ふ頭のどちらの面に付くかは裏付けが無いので face は付けない
+  - name: 空見ふ頭フェリーバース
+    area: kinjo
+    berths: [V2]
+
+  - name: 弥冨ふ頭
+    area: west
+    face: 弥冨
+    faces_kinjo: true
+    berths: [D6, D7]
+
+  - name: 鍋田ふ頭
+    area: west
+    face: 鍋田
+    berths: [T1, T2, T3]
+
+  - name: 飛島ふ頭（木材側）
+    area: timber
+    face: 飛島木材側
+    berths: [D98, D99]
+
+  - name: U岸
+    area: ugishi
+    face: U岸
+    berths: [U2]
 
 rules:
   - pattern: '^TS\d+$'

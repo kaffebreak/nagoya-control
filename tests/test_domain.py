@@ -704,3 +704,41 @@ def test_slots_are_ten_minutes():
 def test_data_quality_warning_is_raised(scheduled):
     """NEW CENTURY 1 の二重登録を検出できていること。"""
     assert any("NEW CENTURY 1" in w for w in scheduled.warnings)
+
+
+# ------------------------------------------------------------ 岸壁の一覧
+def test_listed_berths_carry_pier_name():
+    """所在を確かめた岸壁は一覧にあり、ふ頭名を持つ。"""
+    assert berths.is_listed("D78") and berths.pier_of("D78") == "金城ふ頭（金城水域側）"
+    assert berths.is_listed("W-78")            # 予定表の表記でも同じ岸壁
+    assert berths.pier_of("D3") == "ガーデンふ頭"
+    assert berths.unlisted_note("D78") is None
+
+
+def test_pier_list_has_no_duplicates_and_matches_rules_area():
+    """一覧の岸壁は重複せず、エリアは形からの規則と食い違わない（D3 を除く）。
+
+    食い違うなら、一覧か規則のどちらかが間違っている。D3 は規則に個別の行がある。
+    """
+    codes = [b for p in berths.piers() for b in p.berths]
+    assert len(codes) == len(set(codes)) == 45
+    for p in berths.piers():
+        for code in p.berths:
+            by_rule = next((r for r in berths._rules() if r.pattern.match(code)), None)
+            assert by_rule is not None, code
+            assert (by_rule.area, by_rule.face or p.face) == (p.area, p.face), code
+
+
+def test_unlisted_berth_is_guessed_and_says_so():
+    """一覧にない岸壁は形から推測するが、黙って使わない。"""
+    assert not berths.is_listed("D55")
+    assert berths.area_of("D55") == berths.NORTH          # 規則 D50〜D62
+    assert "岸壁一覧にありません" in berths.unlisted_note("D55")
+    assert "北エリア" in berths.unlisted_note("D55")
+    assert "エリアも分かりません" in berths.unlisted_note("D1")
+
+
+def test_unlisted_notes_split_moves_and_dedupe():
+    notes = berths.unlisted_notes(["D55", "D57→D55", "I6", "D1→C5", "W-55"])
+    assert len(notes) == 2
+    assert notes[0].startswith("D1 ") and notes[1].startswith("D55 ")

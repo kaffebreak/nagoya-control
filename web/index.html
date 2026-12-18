@@ -57,11 +57,21 @@
             <option value="移動">港内移動</option>
           </select>
           <select id="route" aria-label="使用水路（航路）" title="使用水路（航路）"></select>
+          <!-- 岸壁は一覧（data/berths.yaml の piers）から選ぶ。一覧にない岸壁も
+               打てるが、そのときは下の berthNote が推測であることを伝える -->
           <span class="affix">
             <span class="affix-fix" id="berthFix">岸壁</span>
-            <input id="berth" value="D78" required aria-label="岸壁" title="岸壁" />
+            <input id="berth" value="D78" required list="berthList" autocomplete="off"
+                   aria-label="岸壁" title="岸壁" />
           </span>
+          <span class="affix" id="berthToWrap" hidden>
+            <span class="affix-fix">移動先</span>
+            <input id="berthTo" value="I6" list="berthList" autocomplete="off"
+                   aria-label="移動先の岸壁" title="移動先の岸壁" />
+          </span>
+          <datalist id="berthList"></datalist>
         </div>
+        <p class="note" id="berthNote" hidden></p>
         <p class="note" id="routeNote" hidden></p>
       </div>
 

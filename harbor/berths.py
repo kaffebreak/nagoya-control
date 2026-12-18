@@ -1,7 +1,8 @@
 """岸壁名 → エリアの分類。
 
 対応表は data/berths.yaml にあり、ドメイン担当者が編集できる。
-どのルールにもマッチしない岸壁は推測せず UNKNOWN を返す。
+所在を確かめた岸壁の一覧（piers）を先に引き、一覧にない岸壁だけを岸壁名の形の
+規則（rules）で推測する。どちらにも当たらない岸壁は UNKNOWN を返す。
 """
 from __future__ import annotations
 
@@ -48,6 +49,18 @@ class Rule:
     face: str = ""            # ふ頭のどの面（水域に面する側）か。空なら不明
     faces_kinjo: bool = False  # 金城水域に面しているか
     note: str = ""
+    pier: str = ""            # 画面に出すふ頭名。一覧（piers）にある岸壁だけが持つ
+    listed: bool = False      # 所在を確かめた岸壁か。False は形からの推測
+
+
+@dataclass(frozen=True)
+class Pier:
+    """所在を確かめた岸壁のまとまり（ふ頭の面ごと）。"""
+
+    name: str
+    area: str
+    face: str
+    berths: tuple[str, ...]
 
 
 @lru_cache(maxsize=1)
@@ -63,10 +76,41 @@ def _rules() -> tuple[Rule, ...]:
     )
 
 
+@lru_cache(maxsize=1)
+def piers() -> tuple[Pier, ...]:
+    """所在を確かめた岸壁の一覧。画面の岸壁欄の選択肢になる。"""
+    doc = yaml.safe_load(DATA.read_text(encoding="utf-8"))
+    return tuple(
+        Pier(p["name"], p["area"], p.get("face", ""),
+             tuple(str(b) for b in p["berths"]))
+        for p in doc.get("piers", [])
+    )
+
+
+@lru_cache(maxsize=1)
+def _listed() -> dict[str, Rule]:
+    doc = yaml.safe_load(DATA.read_text(encoding="utf-8"))
+    out: dict[str, Rule] = {}
+    for p in doc.get("piers", []):
+        for code in p["berths"]:
+            code = str(code)
+            if code in out:
+                raise ValueError(f"岸壁 {code} が piers に2回あります")
+            out[code] = Rule(
+                re.compile(re.escape(code) + "$"), p["area"],
+                p.get("face", ""), bool(p.get("faces_kinjo", False)),
+                p.get("note", ""), pier=p["name"], listed=True,
+            )
+    return out
+
+
 def _match(berth: str) -> Optional[Rule]:
     s = normalize(berth)
     if not s:
         return None
+    hit = _listed().get(s)
+    if hit:
+        return hit
     for rule in _rules():
         if rule.pattern.match(s):
             return rule
@@ -189,3 +233,43 @@ def is_lk(berth: str) -> bool:
 
 def describe(berth: str) -> str:
     return f"{berth}({area_jp(area_of(berth))})"
+
+
+def is_listed(berth: str) -> bool:
+    """所在を確かめた岸壁の一覧にあるか。"""
+    rule = _match(berth)
+    return bool(rule and rule.listed)
+
+
+def pier_of(berth: str) -> str:
+    """ふ頭名。一覧にない岸壁は空文字。"""
+    rule = _match(berth)
+    return rule.pier if rule else ""
+
+
+def unlisted_note(berth: str) -> Optional[str]:
+    """一覧にない岸壁なら、どう扱ったかを述べる文。一覧にあれば None。
+
+    規則からの推測は形の似た別の岸壁を取り違えることがあるので、黙って使わない。
+    """
+    code = normalize(berth)
+    if not code or is_listed(code):
+        return None
+    area = area_of(code)
+    if area == UNKNOWN:
+        return f"{code} は岸壁一覧になく、エリアも分かりません"
+    return (f"{code} は岸壁一覧にありません。岸壁名の形から"
+            f"「{area_jp(area)}」と推測しています")
+
+
+def unlisted_notes(berth_texts) -> list[str]:
+    """岸壁の並び（移動は「移動元→移動先」）から、一覧にない岸壁の文を重複なく返す。"""
+    seen: dict[str, str] = {}
+    for text in berth_texts:
+        for part in split_berth(text):
+            code = normalize(part)
+            if code and code not in seen:
+                note = unlisted_note(code)
+                if note:
+                    seen[code] = note
+    return [seen[c] for c in sorted(seen)]
