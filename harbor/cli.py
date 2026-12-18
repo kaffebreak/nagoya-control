@@ -216,7 +216,7 @@ def main(argv=None) -> int:
     s.add_argument("--save", action="store_true")
     s.add_argument("--detail", action="store_true",
                    help="区分ごとの標本一覧（船名・管制時刻・水路入航・差）を出す")
-    s.add_argument("--bucket", help="--detail を1区分に絞る（例: 出港:ts）")
+    s.add_argument("--bucket", help="--detail を1区分に絞る（例: 出港:ts、出港:ts:東）")
 
     s = sub.add_parser("judge"); s.set_defaults(func=cmd_judge)
     s.add_argument("--kind", required=True, choices=["入港", "出港", "移動"])
