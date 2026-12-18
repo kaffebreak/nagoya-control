@@ -50,6 +50,7 @@ WATERWAY_STATIONS = {
 
 # 実測に基づく「管制時刻 → 水路入航」の所要時間（分）。標本数が少ないため推定。
 # キーは「種別:エリア:水路」。水路の無いキーは、その水路が未観測のときの代用。
+# learn は面まで分けた「種別:エリア/面:水路」も書き出す（offset_keys を参照）。
 DEFAULT_OFFSETS = {
     "入港:*": {"minutes": 0, "n": 4},
     # 2026-12-15〜18 の蓄積で各3航海。東水路行きは 2026-08 の ONE MODERN と合わせて4
@@ -85,40 +86,59 @@ def _offsets() -> dict[str, Offset]:
 def entry_waterway(route: str) -> str:
     """所要時間の区分に使う水路（東 / 西 / 北、無ければ空文字）。
 
-    suiro.txt が「○水路に入航し」と時刻を述べる水路に合わせる。北航路を
-    経由する船でも文は東水路・西水路の時刻を述べるので（例 入港「東北」は
-    「港外から東水路に入航し、北航路経由」）、東・西を優先する。
+    suiro.txt が「○水路に入航し」と時刻を述べるのは、その船が最初に入る水路。
+      入港「東北」  「港外から東水路に入航し、北航路経由」      → 東
+      出港「北東」  北の岸壁から出る船は「北水路に入航し」      → 北
+    2026-12 の蓄積で、北エリアからの出港9航海はすべて北水路だった。
     """
     ways = waterways_of(route)
-    for way in ways:
-        if way in ("東", "西"):
-            return way
     return ways[0] if ways else ""
 
 
-def offset_key(v: Vessel, way: Optional[str] = None) -> str:
-    """所要時間の区分。way を省くと航路コードから決める。"""
+def offset_keys(v: Vessel, way: Optional[str] = None) -> list[str]:
+    """所要時間を引く区分を、細かい順に返す。way を省くと航路コードから決める。
+
+        出港:north/新宝:北    エリア/ふ頭の面 × 水路
+        出港:north:北         エリア × 水路
+        出港:north            エリアだけ（その水路が未観測のときの代用）
+        出港:*                種別だけ
+
+    同じエリアでも面で所要時間が違う（北エリアの北水路行きは、金城ふ頭の
+    北航路側が +10分、新宝ふ頭が +20分）。面の標本があればそれを使う。
+    """
     if v.kind == ARRIVAL:
-        return "入港:*"
-    area = berths.area_of(v.berth_from or v.berth)
+        return ["入港:*"]
+    berth = v.berth_from or v.berth
+    area, face = berths.area_of(berth), berths.face_of(berth)
     if way is None:
         way = entry_waterway(v.route)
-    return f"{v.kind}:{area}:{way}" if way else f"{v.kind}:{area}"
+    keys: list[str] = []
+    if way:
+        if face:
+            keys.append(f"{v.kind}:{area}/{face}:{way}")
+        keys.append(f"{v.kind}:{area}:{way}")
+    return keys + [f"{v.kind}:{area}", f"{v.kind}:*"]
+
+
+def learn_keys(v: Vessel, way: str) -> list[str]:
+    """標本を数える区分（細かい順）。
+
+    水路が判っているなら、水路を問わない粗い区分には数えない。行き先の水路で
+    値が割れるので（TS 岸壁は東 +55分・西 +10分）、混ぜた中央値は意味を持たない。
+    """
+    keys = offset_keys(v, way)
+    if v.kind == ARRIVAL or not way:
+        return keys[:1]
+    return keys[:-2]
 
 
 def transit_offset(v: Vessel) -> Offset:
-    """管制時刻から水路に入るまでの所要時間。
-
-    「エリア × 水路」が未観測なら、エリアだけの値、種別だけの値の順に代用する。
-    """
+    """管制時刻から水路に入るまでの所要時間。未観測なら粗い区分で代用する。"""
     table = _offsets()
-    if v.kind == ARRIVAL:
-        return table.get("入港:*", Offset(0, 0))
-    area = berths.area_of(v.berth_from or v.berth)
-    for key in (offset_key(v), f"{v.kind}:{area}", f"{v.kind}:*"):
+    for key in offset_keys(v):
         if key in table:
             return table[key]
-    return Offset(25, 0)
+    return Offset(0, 0) if v.kind == ARRIVAL else Offset(25, 0)
 
 
 def waterway_entry(v: Vessel) -> datetime:

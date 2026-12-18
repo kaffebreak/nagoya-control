@@ -185,3 +185,45 @@ def test_waterway_mismatch_is_noted():
         waterway="東水路"))])
     assert res.samples[0].bucket == "出港:ts:西"
     assert any("水路の食い違い X" in n for n in res.notes)
+
+
+def _north_departures():
+    """2026-12-15〜18 に北エリアから北水路へ出た9航海（岸壁, 所要分）。"""
+    rows = [("D57", 10), ("D56", 10), ("I5", 20), ("I6", 20), ("F6", 20),
+            ("D57", 10), ("C5", 20), ("D53", 10), ("BW", 15)]
+    d = datetime(2026, 12, 15, 13, 0)
+    return [
+        _snap(_sample(f"N{i}", d + timedelta(hours=7 * i, minutes=m),
+                      _dep(f"N{i}", d + timedelta(hours=7 * i), berth=b, route="北東"),
+                      waterway="北水路"))
+        for i, (b, m) in enumerate(rows)
+    ]
+
+
+def test_north_departure_enters_north_waterway_first():
+    """出港「北東」は北水路が先。suiro.txt も北水路と述べるので食い違わない。"""
+    res = collector.learn([], _north_departures())
+    assert res.offsets["出港:north:北"]["n"] == 9
+    assert not any("食い違い" in n for n in res.notes)
+
+
+def test_area_with_two_faces_is_split_by_face():
+    """同じ北エリアでも、金城ふ頭の北航路側は +10分、新宝ふ頭は +20分。"""
+    res = collector.learn([], _north_departures())
+    assert res.offsets["出港:north/金城北航路側:北"] == {"minutes": 10, "n": 4}
+    assert res.offsets["出港:north/新宝:北"] == {"minutes": 20, "n": 3}
+    assert res.offsets["出港:north/潮見:北"] == {"minutes": 15, "n": 1}
+    assert res.offsets["出港:north:北"] == {"minutes": 15, "n": 9}   # 面が未観測のときの代用
+    assert "[出港:north/新宝:北] n=3" in res.detail("出港:north")
+    assert "[出港:north/新宝:北] n=3" in res.detail("出港:north:北")
+
+
+def test_area_with_one_face_is_not_listed_twice():
+    """面が1つしか観測されていなければ、エリアの区分だけを出す。"""
+    when = datetime(2026, 12, 16, 9, 0)
+    res = collector.learn([], [_snap(_sample(
+        "X", when + timedelta(minutes=10), _dep("X", when, route="西"),
+        waterway="西水路"))])
+    assert "出港:ts:西" in res.offsets
+    assert not any("/" in k for k in res.offsets)
+    assert res.samples[0].bucket == "出港:ts:西"

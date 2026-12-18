@@ -20,6 +20,8 @@
     学習時にあらためて引くと、過去のスナップショットはほぼ照合できない
   ・区分は「岸壁のエリア × 入る水路」。TS 岸壁は東水路行きが +55分、西水路行きが
     +10分で、岸壁だけで区分すると2つの山が混ざって中央値が意味を失う
+  ・同じエリアでもふ頭の面で値が違う（北エリア → 北水路は、金城ふ頭の北航路側が
+    +10分、新宝ふ頭が +20分）。面が2つ以上観測されたエリアは面ごとにも区分する
   ・管制時刻は出港前に何度も変更される（09:00 → 09:50 → 10:10 など）。
     同じ船・種別・岸壁で時刻の近い標本は同じ航海なので、最後の時刻だけを採る
   ・照合できなかった標本は学習から除外し、件数を記録する。
@@ -237,7 +239,7 @@ def load_snapshots(directory: Path = SNAPSHOT_DIR) -> list[Snapshot]:
 class Sample:
     """学習に使った1航海分の標本（learn --detail で一覧する）。"""
 
-    bucket: str
+    bucket: str                     # 一覧に出す区分（buckets のうち最も細かい有効なもの）
     name: str
     kind: str
     berth: str
@@ -248,6 +250,8 @@ class Sample:
     seen: int = 1                   # この航海が現れたスナップショット数
     # 管制時刻が変更された航海の、最初に見えた管制時刻（変更が無ければ None）
     original_control_when: Optional[datetime] = None
+    # 標本を数える区分すべて（細かい順）。例 出港:north/新宝:北, 出港:north:北
+    buckets: tuple[str, ...] = ()
 
     @property
     def minutes(self) -> int:
@@ -267,9 +271,11 @@ class LearnResult:
         lines: list[str] = []
         by_bucket: dict[str, list[Sample]] = defaultdict(list)
         for smp in self.samples:
-            # 「出港:ts」は「出港:ts:東」「出港:ts:西」もまとめて出す
-            if (bucket is None or smp.bucket == bucket
-                    or smp.bucket.startswith(bucket + ":")):
+            # 「出港:north」は「出港:north:北」「出港:north/新宝:北」もまとめて出す
+            if bucket is None or any(
+                b == bucket or b.startswith((bucket + ":", bucket + "/"))
+                for b in (smp.buckets or (smp.bucket,))
+            ):
                 by_bucket[smp.bucket].append(smp)
         if not by_bucket:
             return f"区分 {bucket} の標本はありません。" if bucket else "標本はありません。"
@@ -361,7 +367,7 @@ def learn(
                     f"水路の食い違い {entry.name}: 航路 {v.route} からは {way}、"
                     f"水路入航予定は {said}（区分は航路に従う）"
                 )
-            bucket = signals.offset_key(v, way)
+            buckets = tuple(signals.learn_keys(v, way))
 
             # 1航海につき1標本。水路入航の見込みも管制時刻も保存ごとに動くので、
             # 後の保存（スナップショットは古い順）で上書きする
@@ -372,7 +378,8 @@ def learn(
             )
             if smp is None:
                 group.append(Sample(
-                    bucket=bucket, name=entry.name, kind=v.kind, berth=v.berth,
+                    bucket=buckets[-1], buckets=buckets,
+                    name=entry.name, kind=v.kind, berth=v.berth,
                     control_when=v.when, entry_when=entry.when,
                     first_entry_when=entry.when, waterway=entry.waterway,
                 ))
@@ -381,13 +388,22 @@ def learn(
                 first = smp.original_control_when or smp.control_when
                 smp.original_control_when = None if first == v.when else first
                 smp.control_when = v.when
-            smp.bucket, smp.entry_when = bucket, entry.when
+            smp.bucket, smp.buckets, smp.entry_when = buckets[-1], buckets, entry.when
             smp.waterway = entry.waterway or smp.waterway
             smp.seen += 1
 
     res.samples = [smp for group in voyages.values() for smp in group]
     for smp in res.samples:
-        samples[smp.bucket].append(smp.minutes)
+        for b in smp.buckets:
+            samples[b].append(smp.minutes)
+    # 面まで分けた区分は、そのエリア×水路で面が2つ以上観測されたときだけ残す。
+    # 面が1つなら粗い区分と同じ標本なので、同じ行が2つ並ぶだけになる
+    for smp in res.samples:
+        fine, coarse = smp.buckets[0], smp.buckets[-1]
+        if fine != coarse and len(samples.get(fine, ())) == len(samples[coarse]):
+            samples.pop(fine, None)
+    for smp in res.samples:
+        smp.bucket = next(b for b in smp.buckets if b in samples)
     res.matched = len(res.samples)
     res.unmatched = len(rejected)
 
