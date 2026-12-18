@@ -18,6 +18,10 @@
   ・照合は保存のその場で行い、管制時刻・種別・岸壁をスナップショットに書き込む。
     入航予定表（schedule_3.html）は「今から先」しか載せず、通過した船は消える。
     学習時にあらためて引くと、過去のスナップショットはほぼ照合できない
+  ・区分は「岸壁のエリア × 入る水路」。TS 岸壁は東水路行きが +55分、西水路行きが
+    +10分で、岸壁だけで区分すると2つの山が混ざって中央値が意味を失う
+  ・管制時刻は出港前に何度も変更される（09:00 → 09:50 → 10:10 など）。
+    同じ船・種別・岸壁で時刻の近い標本は同じ航海なので、最後の時刻だけを採る
   ・照合できなかった標本は学習から除外し、件数を記録する。
     同じ予定は5分ごとの保存に何十回も現れるので、件数は重複を除いて数える
   ・同時刻に複数船がいる区間は1つの窓に複数船が対応する。窓を船数で割らない
@@ -31,8 +35,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import berths, fetch, parse, signals
-from .models import ARRIVAL, Vessel
+from . import fetch, parse, signals
+from .models import Vessel
 
 from .config import SNAPSHOT_DIR
 
@@ -41,6 +45,9 @@ MIN_OFFSET_MINUTES = -15
 MAX_OFFSET_MINUTES = 180
 # 船名で入航予定を引くときに、同名船の別航海を拾わないための窓
 MATCH_WINDOW = timedelta(hours=3)
+# 同じ船・種別・岸壁でこの幅に収まる管制時刻は、同じ航海の時刻変更とみなす。
+# 同じ岸壁から同じ種別でもう一度動くには間に入港か移動が要るので、12時間では起きない
+RESCHEDULE_WINDOW = timedelta(hours=12)
 
 
 def _suiro_datetime(fetched_at: datetime, time_text: str) -> datetime:
@@ -118,6 +125,7 @@ def snapshot(*, directory: Path = SNAPSHOT_DIR, force: bool = True,
                     "when": v.when.isoformat(),
                     "kind": v.kind,
                     "berth": v.berth,
+                    "route": v.route,
                 }
             suiro.append(rec)
     except Exception:                                 # noqa: BLE001 収集の失敗は致命的でない
@@ -169,7 +177,8 @@ def _control_vessel(e: dict) -> Optional[Vessel]:
         return None
     try:
         return Vessel(name=e["name"], when=datetime.fromisoformat(c["when"]),
-                      kind=c["kind"], route="", berth=c.get("berth", ""), loa=0.0)
+                      kind=c["kind"], route=c.get("route", ""),
+                      berth=c.get("berth", ""), loa=0.0)
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -237,6 +246,8 @@ class Sample:
     first_entry_when: datetime      # 水路入航（最初に見えた見込み）
     waterway: str = ""
     seen: int = 1                   # この航海が現れたスナップショット数
+    # 管制時刻が変更された航海の、最初に見えた管制時刻（変更が無ければ None）
+    original_control_when: Optional[datetime] = None
 
     @property
     def minutes(self) -> int:
@@ -256,7 +267,9 @@ class LearnResult:
         lines: list[str] = []
         by_bucket: dict[str, list[Sample]] = defaultdict(list)
         for smp in self.samples:
-            if bucket is None or smp.bucket == bucket:
+            # 「出港:ts」は「出港:ts:東」「出港:ts:西」もまとめて出す
+            if (bucket is None or smp.bucket == bucket
+                    or smp.bucket.startswith(bucket + ":")):
                 by_bucket[smp.bucket].append(smp)
         if not by_bucket:
             return f"区分 {bucket} の標本はありません。" if bucket else "標本はありません。"
@@ -275,6 +288,8 @@ class LearnResult:
                     f"  {r.control_when:%m/%d %H:%M}  {r.entry_when:%m/%d %H:%M}  "
                     f"{r.minutes:>+4}分  {r.first_entry_when:%m/%d %H:%M}   "
                     f"{r.berth:<10}  {r.waterway or '-':<4}  {r.seen:>4}  {r.name}"
+                    + (f"  （管制時刻 {r.original_control_when:%m/%d %H:%M} から変更）"
+                       if r.original_control_when else "")
                 )
             lines.append("")
         return "\n".join(lines).rstrip()
@@ -292,10 +307,9 @@ class LearnResult:
         return "\n".join(lines)
 
 
-def _bucket(v: Vessel) -> str:
-    if v.kind == ARRIVAL:
-        return "入港:*"
-    return f"{v.kind}:{berths.area_of(v.berth_from or v.berth)}"
+def _suiro_way(waterway: str) -> str:
+    """suiro.txt の「東水路」を区分の「東」に直す。"""
+    return waterway.replace("水路", "").strip()
 
 
 def learn(
@@ -312,7 +326,9 @@ def learn(
 
     samples: dict[str, list[int]] = defaultdict(list)
     res = LearnResult()
-    latest: dict[tuple, Sample] = {}
+    # (船名, 種別, 岸壁) → その船の航海ごとの標本
+    voyages: dict[tuple, list[Sample]] = defaultdict(list)
+    mismatched: set[tuple] = set()
     # 同じ予定は5分ごとの保存に何十回も現れる。除外も1件として数える
     rejected: set[tuple] = set()
 
@@ -335,21 +351,44 @@ def learn(
                     )
                 continue
 
-            # 1航海につき1標本。水路入航の見込みは保存ごとに少し動くので、
-            # 時刻の近い後の保存（スナップショットは古い順）で上書きする
-            prev = latest.get((key, v.when))
-            latest[(key, v.when)] = Sample(
-                bucket=_bucket(v), name=entry.name, kind=v.kind, berth=v.berth,
-                control_when=v.when, entry_when=entry.when,
-                first_entry_when=prev.first_entry_when if prev else entry.when,
-                waterway=entry.waterway,
-                seen=(prev.seen + 1) if prev else 1,
-            )
+            # 区分の水路。予測側（signals.transit_offset）は航路コードから決めるので、
+            # 航路が記録されていればそれを使い、無い古い保存分は suiro.txt の水路を使う
+            said = _suiro_way(entry.waterway)
+            way = signals.entry_waterway(v.route) if v.route else said
+            if v.route and said and said != way and (key, v.when) not in mismatched:
+                mismatched.add((key, v.when))
+                res.notes.append(
+                    f"水路の食い違い {entry.name}: 航路 {v.route} からは {way}、"
+                    f"水路入航予定は {said}（区分は航路に従う）"
+                )
+            bucket = signals.offset_key(v, way)
 
-    for smp in latest.values():
+            # 1航海につき1標本。水路入航の見込みも管制時刻も保存ごとに動くので、
+            # 後の保存（スナップショットは古い順）で上書きする
+            group = voyages[(key, v.kind, v.berth)]
+            smp = next(
+                (x for x in group
+                 if abs(x.control_when - v.when) <= RESCHEDULE_WINDOW), None
+            )
+            if smp is None:
+                group.append(Sample(
+                    bucket=bucket, name=entry.name, kind=v.kind, berth=v.berth,
+                    control_when=v.when, entry_when=entry.when,
+                    first_entry_when=entry.when, waterway=entry.waterway,
+                ))
+                continue
+            if smp.control_when != v.when:
+                first = smp.original_control_when or smp.control_when
+                smp.original_control_when = None if first == v.when else first
+                smp.control_when = v.when
+            smp.bucket, smp.entry_when = bucket, entry.when
+            smp.waterway = entry.waterway or smp.waterway
+            smp.seen += 1
+
+    res.samples = [smp for group in voyages.values() for smp in group]
+    for smp in res.samples:
         samples[smp.bucket].append(smp.minutes)
-    res.samples = list(latest.values())
-    res.matched = len(latest)
+    res.matched = len(res.samples)
     res.unmatched = len(rejected)
 
     # 押し出し（同時刻取得が次の5分行へずれる現象）は切替予定表側でしか判らない

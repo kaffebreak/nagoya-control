@@ -137,10 +137,43 @@ def test_departure_offset_depends_on_berth():
     assert dep("TS2") > dep("K5")
 
 
+def test_ts_departure_offset_depends_on_waterway():
+    """同じ TS 岸壁でも、東水路へ回る船は +55分、西水路へ出る船は +10分。
+
+    2026-12 の蓄積で各3航海がこの2値にきれいに分かれた。岸壁だけで区分すると
+    中央値が件数の多い側に寄り、もう一方の信号窓の推定が45分ずれる。
+    """
+    def dep(route):
+        return signals.transit_offset(
+            Vessel(name="A", when=datetime(2026, 8, 15, 9, 0), kind="出港",
+                   route=route, berth="TS2", loa=300)
+        ).minutes
+
+    assert dep("西東") == 55       # 西航路を回って東水路へ（大型船）
+    assert dep("東西") == 55
+    assert dep("西") == 10
+
+
+@pytest.mark.parametrize("route, way", [
+    ("東", "東"), ("西", "西"), ("北", "北"), ("", ""),
+    ("東北", "東"), ("西北", "西"), ("北東", "東"),   # 北航路経由でも文は東西の水路を述べる
+    ("西東", "東"), ("東西", "東"),                    # TS の大回り
+])
+def test_entry_waterway(route, way):
+    assert signals.entry_waterway(route) == way
+
+
+def test_unseen_waterway_falls_back_to_area():
+    v = Vessel(name="A", when=datetime(2026, 8, 15, 9, 0), kind="出港",
+               route="西", berth="K5", loa=300)
+    assert signals.offset_key(v) == "出港:east_lk:西"
+    assert signals.transit_offset(v).minutes == 20
+
+
 def test_offsets_are_flagged_as_estimated():
     """標本が少ないうちは推定であることを保持する。"""
     v = Vessel(name="A", when=datetime(2026, 8, 15, 9, 0), kind="出港",
-               route="西東", berth="TS2", loa=300)
+               route="西", berth="R3", loa=300)
     assert signals.transit_offset(v).estimated
 
 

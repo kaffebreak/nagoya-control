@@ -39,8 +39,9 @@ def offline(monkeypatch):
     monkeypatch.setattr(collector, "datetime", _FixedNow)
 
 
-def _sample(name, when, control=None):
-    return collector.SuiroSample(name=name, when=when, control=control)
+def _sample(name, when, control=None, waterway=""):
+    return collector.SuiroSample(name=name, when=when, control=control,
+                                 waterway=waterway)
 
 
 def _snap(*samples):
@@ -48,8 +49,8 @@ def _snap(*samples):
                               suiro=list(samples))
 
 
-def _dep(name, when, berth="TS2"):
-    return Vessel(name=name, when=when, kind="出港", route="東", berth=berth, loa=300)
+def _dep(name, when, berth="TS2", route="東"):
+    return Vessel(name=name, when=when, kind="出港", route=route, berth=berth, loa=300)
 
 
 def test_snapshot_records_control_time(tmp_path, offline, scheduled):
@@ -60,6 +61,7 @@ def test_snapshot_records_control_time(tmp_path, offline, scheduled):
     assert one.control is not None
     assert one.control.when == datetime(2026, 8, 15, 4, 0)
     assert one.control.kind == "出港"
+    assert one.control.route == "西東"       # 区分の水路は航路コードから決める
 
 
 def test_learn_uses_recorded_control_after_ship_left_schedule(tmp_path, offline, scheduled):
@@ -67,7 +69,7 @@ def test_learn_uses_recorded_control_after_ship_left_schedule(tmp_path, offline,
     collector.snapshot(directory=tmp_path, schedule=scheduled)
     res = collector.learn([], collector.load_snapshots(tmp_path))
     assert res.matched >= 1
-    assert res.offsets["出港:ts"]["minutes"] == 55
+    assert res.offsets["出港:ts:東"]["minutes"] == 55
 
 
 def test_snapshot_without_schedule_still_saves(tmp_path, offline):
@@ -99,7 +101,7 @@ def test_one_sample_per_voyage_even_if_entry_time_drifts():
              for m in (50, 52, 55)]
     res = collector.learn([], snaps)
     assert res.matched == 1
-    assert res.offsets["出港:ts"] == {"minutes": 55, "n": 1}
+    assert res.offsets["出港:ts:東"] == {"minutes": 55, "n": 1}
 
 
 def test_detail_lists_samples_per_bucket():
@@ -110,8 +112,76 @@ def test_detail_lists_samples_per_bucket():
              for m in (50, 55)]
     res = collector.learn([], snaps)
     (smp,) = res.samples
-    assert (smp.bucket, smp.minutes, smp.seen) == ("出港:ts", 55, 2)
+    assert (smp.bucket, smp.minutes, smp.seen) == ("出港:ts:東", 55, 2)
     assert smp.first_entry_when == when + timedelta(minutes=50)
     text = res.detail()
-    assert "[出港:ts] n=1" in text and "ONE MODERN" in text and "+55分" in text
+    assert "[出港:ts:東] n=1" in text and "ONE MODERN" in text and "+55分" in text
     assert "標本はありません" in res.detail("入港:*")
+
+
+def test_ts_samples_split_by_waterway():
+    """TS 岸壁は東水路行き +55分と西水路行き +10分を別の区分にする。
+
+    2026-12 の実データ。岸壁だけで区分すると中央値が 10分になり、
+    東水路行きの信号窓の推定が45分早くずれる。
+    """
+    def voyage(name, when, minutes, waterway, route=""):
+        # route="" は航路を記録していなかった頃の保存分。suiro.txt の水路で区分する
+        return _snap(_sample(name, when + timedelta(minutes=minutes),
+                             _dep(name, when, route=route), waterway=waterway))
+
+    d = datetime(2026, 12, 15, 23, 0)
+    res = collector.learn([], [
+        voyage("CORNEILLE", d, 55, "東水路"),
+        voyage("CMA CGM CALLISTO", d + timedelta(days=1), 55, "東水路"),
+        voyage("ONE MISSION", d + timedelta(days=3), 55, "東水路", route="西東"),
+        voyage("ERASMUS NINJA", d + timedelta(hours=10), 10, "西水路"),
+        voyage("IRENES RALLY", d + timedelta(days=2), 10, "西水路"),
+        voyage("NYK ISABEL", d + timedelta(days=3), 10, "西水路", route="西"),
+    ])
+    assert res.offsets["出港:ts:東"] == {"minutes": 55, "n": 3}
+    assert res.offsets["出港:ts:西"] == {"minutes": 10, "n": 3}
+    assert not any("食い違い" in n for n in res.notes)
+
+
+def test_rescheduled_voyage_is_one_sample():
+    """管制時刻が 09:00 → 09:50 → 10:10 と変更されても1航海。最後の時刻を採る。"""
+    day = datetime(2026, 12, 16)
+    snaps = []
+    for hh, mm, times in ((9, 0, 5), (9, 50, 3), (10, 10, 2)):
+        ctl = day.replace(hour=hh, minute=mm)
+        snaps += [_snap(_sample("ERASMUS NINJA", ctl + timedelta(minutes=10),
+                                _dep("ERASMUS NINJA", ctl, route="西"),
+                                waterway="西水路"))
+                  for _ in range(times)]
+    res = collector.learn([], snaps)
+    (smp,) = res.samples
+    assert smp.control_when == day.replace(hour=10, minute=10)
+    assert smp.original_control_when == day.replace(hour=9)
+    assert (smp.minutes, smp.seen) == (10, 10)
+    assert res.offsets["出港:ts:西"]["n"] == 1
+    assert "12/16 09:00 から変更" in res.detail()
+
+
+def test_separate_voyages_of_same_ship_stay_separate():
+    """別の日の航海や別の岸壁からの出港は、時刻変更とみなさない。"""
+    d = datetime(2026, 12, 16, 9, 0)
+
+    def one(when, berth="TS2"):
+        return _snap(_sample("X", when + timedelta(minutes=10),
+                             _dep("X", when, berth=berth, route="西"),
+                             waterway="西水路"))
+
+    res = collector.learn([], [one(d), one(d + timedelta(days=7)),
+                               one(d + timedelta(hours=2), berth="TS1")])
+    assert res.matched == 3
+
+
+def test_waterway_mismatch_is_noted():
+    """航路コードから決めた水路と suiro.txt の水路が食い違えば備考に出す。"""
+    when = datetime(2026, 12, 16, 9, 0)
+    res = collector.learn([], [_snap(_sample(
+        "X", when + timedelta(minutes=10), _dep("X", when, route="西"),
+        waterway="東水路"))])
+    assert res.samples[0].bucket == "出港:ts:西"
+    assert any("水路の食い違い X" in n for n in res.notes)
