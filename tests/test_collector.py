@@ -100,3 +100,18 @@ def test_one_sample_per_voyage_even_if_entry_time_drifts():
     res = collector.learn([], snaps)
     assert res.matched == 1
     assert res.offsets["出港:ts"] == {"minutes": 55, "n": 1}
+
+
+def test_detail_lists_samples_per_bucket():
+    """learn --detail で区分ごとの標本を目で確かめられる。"""
+    when = datetime(2026, 8, 15, 4, 0)
+    ctl = _dep("ONE MODERN", when)
+    snaps = [_snap(_sample("ONE MODERN", when + timedelta(minutes=m), ctl))
+             for m in (50, 55)]
+    res = collector.learn([], snaps)
+    (smp,) = res.samples
+    assert (smp.bucket, smp.minutes, smp.seen) == ("出港:ts", 55, 2)
+    assert smp.first_entry_when == when + timedelta(minutes=50)
+    text = res.detail()
+    assert "[出港:ts] n=1" in text and "ONE MODERN" in text and "+55分" in text
+    assert "標本はありません" in res.detail("入港:*")

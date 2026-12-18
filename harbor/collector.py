@@ -225,11 +225,59 @@ def load_snapshots(directory: Path = SNAPSHOT_DIR) -> list[Snapshot]:
 
 
 @dataclass
+class Sample:
+    """学習に使った1航海分の標本（learn --detail で一覧する）。"""
+
+    bucket: str
+    name: str
+    kind: str
+    berth: str
+    control_when: datetime          # 入航予定の管制時刻
+    entry_when: datetime            # 水路入航（最後に見えた見込み）
+    first_entry_when: datetime      # 水路入航（最初に見えた見込み）
+    waterway: str = ""
+    seen: int = 1                   # この航海が現れたスナップショット数
+
+    @property
+    def minutes(self) -> int:
+        return int((self.entry_when - self.control_when).total_seconds() // 60)
+
+
+@dataclass
 class LearnResult:
     offsets: dict[str, dict] = field(default_factory=dict)
     matched: int = 0
     unmatched: int = 0
     notes: list[str] = field(default_factory=list)
+    samples: list[Sample] = field(default_factory=list)
+
+    def detail(self, bucket: Optional[str] = None) -> str:
+        """区分ごとの標本一覧。外れ値や区分の誤りを目で確かめるため。"""
+        lines: list[str] = []
+        by_bucket: dict[str, list[Sample]] = defaultdict(list)
+        for smp in self.samples:
+            if bucket is None or smp.bucket == bucket:
+                by_bucket[smp.bucket].append(smp)
+        if not by_bucket:
+            return f"区分 {bucket} の標本はありません。" if bucket else "標本はありません。"
+        for key in sorted(by_bucket):
+            rows = sorted(by_bucket[key], key=lambda x: x.control_when)
+            mins = sorted(r.minutes for r in rows)
+            lines.append(
+                f"[{key}] n={len(rows)}  中央値 {mins[len(mins) // 2]}分  "
+                f"最小 {mins[0]}分  最大 {mins[-1]}分"
+            )
+            lines.append(
+                "  管制時刻      水路入航(最終) 差     最初の見込み  岸壁        水路  回数  船名"
+            )
+            for r in rows:
+                lines.append(
+                    f"  {r.control_when:%m/%d %H:%M}  {r.entry_when:%m/%d %H:%M}  "
+                    f"{r.minutes:>+4}分  {r.first_entry_when:%m/%d %H:%M}   "
+                    f"{r.berth:<10}  {r.waterway or '-':<4}  {r.seen:>4}  {r.name}"
+                )
+            lines.append("")
+        return "\n".join(lines).rstrip()
 
     def report(self) -> str:
         lines = [
@@ -264,7 +312,7 @@ def learn(
 
     samples: dict[str, list[int]] = defaultdict(list)
     res = LearnResult()
-    latest: dict[tuple, tuple[str, int]] = {}
+    latest: dict[tuple, Sample] = {}
     # 同じ予定は5分ごとの保存に何十回も現れる。除外も1件として数える
     rejected: set[tuple] = set()
 
@@ -289,10 +337,18 @@ def learn(
 
             # 1航海につき1標本。水路入航の見込みは保存ごとに少し動くので、
             # 時刻の近い後の保存（スナップショットは古い順）で上書きする
-            latest[(key, v.when)] = (_bucket(v), delta)
+            prev = latest.get((key, v.when))
+            latest[(key, v.when)] = Sample(
+                bucket=_bucket(v), name=entry.name, kind=v.kind, berth=v.berth,
+                control_when=v.when, entry_when=entry.when,
+                first_entry_when=prev.first_entry_when if prev else entry.when,
+                waterway=entry.waterway,
+                seen=(prev.seen + 1) if prev else 1,
+            )
 
-    for bucket, delta in latest.values():
-        samples[bucket].append(delta)
+    for smp in latest.values():
+        samples[smp.bucket].append(smp.minutes)
+    res.samples = list(latest.values())
     res.matched = len(latest)
     res.unmatched = len(rejected)
 

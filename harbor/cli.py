@@ -7,6 +7,7 @@
     python -m harbor.cli judge --kind 出港 --route 東 --berth R1 --loa 200 --gt 30000
     python -m harbor.cli snapshot                 切替予定表を保存（定期実行用）
     python -m harbor.cli learn                    蓄積から所要時間を再推定
+    python -m harbor.cli learn --bucket 出港:ts   その区分の標本を一覧
 """
 from __future__ import annotations
 
@@ -186,6 +187,8 @@ def cmd_learn(args) -> int:
     sched = _load_schedule(args.offline).vessels
     result = collector.learn(sched)
     print(result.report())
+    if args.detail or args.bucket:
+        print("\n" + result.detail(args.bucket))
     if args.save and result.matched:
         print(f"\n保存: {collector.save_offsets(result)}")
     elif args.save:
@@ -211,6 +214,9 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("learn"); s.set_defaults(func=cmd_learn)
     s.add_argument("--save", action="store_true")
+    s.add_argument("--detail", action="store_true",
+                   help="区分ごとの標本一覧（船名・管制時刻・水路入航・差）を出す")
+    s.add_argument("--bucket", help="--detail を1区分に絞る（例: 出港:ts）")
 
     s = sub.add_parser("judge"); s.set_defaults(func=cmd_judge)
     s.add_argument("--kind", required=True, choices=["入港", "出港", "移動"])
