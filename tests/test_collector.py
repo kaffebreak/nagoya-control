@@ -305,3 +305,26 @@ def test_area_with_one_face_is_not_listed_twice():
     assert "出港:ts:西" in res.offsets
     assert not any("/" in k for k in res.offsets)
     assert res.samples[0].bucket == "出港:ts:西"
+
+
+def test_suiro_name_with_fullwidth_space_matches_schedule():
+    """語の間が全角空白の船名も、入航予定と同じ表記で読む。
+
+    2026-12-16 の実データで「SOUTHERN」という船が照合できずに取りこぼしに残った。
+    元データの船名は「IRENES　SOUTHERN」（全角空白）で、最後の語だけを船名に取っていた。
+    """
+    text = (
+        '"5時15分頃、コンテナ船IRENES\u3000SOUTHERNおよそ4万トンは、金城水域、'
+        '９４番バースから西水路に入航し、港外に向かいます。"\n'
+        '"6時0分頃、コンテナ船A FLENSBURGおよそ3万トンは、港外から西水路に入航し、'
+        'Ｔ３番バースに向かいます。"\n'
+        '"7時0分頃、LNG船ＥＮＥＲＧＹ\u3000ＰＲＯＧＲＥＳＳおよそ12万トンは、'
+        '港外から東水路に入航します。"\n'
+    )
+    entries = parse.parse_suiro(text)
+    assert [e.name for e in entries] == ["IRENES SOUTHERN", "A FLENSBURG", "ENERGY PROGRESS"]
+    assert entries[0].ship_type == "コンテナ船" and entries[0].waterway == "西水路"
+
+    html = (FIXTURES / "schedule_3.html").read_text(encoding="utf-8")
+    names = {v.name for v in parse.parse_schedule(html, reference=REFERENCE).vessels}
+    assert {"IRENES SOUTHERN", "A FLENSBURG"} <= names
