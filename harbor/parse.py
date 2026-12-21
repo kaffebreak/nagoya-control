@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Iterable, Optional
@@ -247,7 +248,12 @@ def parse_suiro(text: str) -> list[SuiroEntry]:
         if not m:
             continue
         h, mi, body = m.group(1), m.group(2), m.group(3)
-        name_m = re.search(r"([A-Z][A-Z0-9][A-Z0-9 .\-]*?)およそ", body)
+        # 船名は「およそ」の直前まで続く英数字の並び。元データには語の間が全角空白の
+        # 船（IRENES　SOUTHERN）や1文字の語で始まる船（A FLENSBURG）があり、
+        # 空白を半角に直さないと最後の語だけ（SOUTHERN）を船名に取ってしまう。
+        # 入航予定の側（_cells）も全角空白を半角に直しているので、表記がそろう
+        name_m = re.search(r"([A-Z][\x20-\x7e]*?)\s*およそ",
+                           unicodedata.normalize("NFKC", body))
         type_m = re.match(r"([^A-Z]+?)(?=[A-Z])", body)
         wm = re.search(r"(東水路|西水路|北水路)", body)
         entries.append(
@@ -255,7 +261,7 @@ def parse_suiro(text: str) -> list[SuiroEntry]:
                 raw=s,
                 time_text=f"{int(h):02d}:{int(mi):02d}",
                 ship_type=(type_m.group(1).strip("、 ") if type_m else ""),
-                name=(name_m.group(1).strip() if name_m else ""),
+                name=(" ".join(name_m.group(1).split()) if name_m else ""),
                 via_kinjo="金城水域" in body,
                 via_north="北航路" in body,
                 via_west_route="西航路" in body,
