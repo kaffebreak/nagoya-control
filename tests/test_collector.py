@@ -39,9 +39,9 @@ def offline(monkeypatch):
     monkeypatch.setattr(collector, "datetime", _FixedNow)
 
 
-def _sample(name, when, control=None, waterway=""):
+def _sample(name, when, control=None, waterway="", is_arrival=False):
     return collector.SuiroSample(name=name, when=when, control=control,
-                                 waterway=waterway)
+                                 waterway=waterway, is_arrival=is_arrival)
 
 
 def _snap(*samples):
@@ -85,12 +85,90 @@ def test_old_snapshots_fall_back_to_current_schedule():
     assert res.matched == 1 and res.unmatched == 0
 
 
-def test_unmatched_counted_once_across_snapshots():
-    """同じ予定は5分ごとの保存に何十回も現れる。除外は1件と数える。"""
-    entry = _sample("GHOST", datetime(2026, 8, 15, 4, 0))
-    res = collector.learn([], [_snap(entry) for _ in range(100)])
-    assert res.unmatched == 1
-    assert res.matched == 0
+def test_missed_voyage_counted_once_and_listed_by_name():
+    """同じ予定は5分ごとの保存に何十回も現れ、見込みの時刻も動く。取りこぼしは1航海と数える。"""
+    when = datetime(2026, 8, 15, 4, 0)
+    other = _sample("ONE MODERN", when + timedelta(minutes=55), _dep("ONE MODERN", when))
+    snaps = [_snap(other, _sample("GHOST", when + timedelta(minutes=m), waterway="西水路"))
+             for m in (0, 5, 10) for _ in range(30)]
+    res = collector.learn([], snaps)
+    assert (res.matched, res.unmatched, res.stale) == (1, 1, [])
+    (m,) = res.missed
+    assert (m.name, m.seen, m.entry_when) == ("GHOST", 90, when + timedelta(minutes=10))
+    assert "取りこぼし: 1航海" in res.report()
+    detail = res.detail()
+    assert "[取りこぼし] 1航海" in detail and "GHOST" in detail and "西水路" in detail
+    assert "見つからない" in detail
+    # 区分で絞ったときは、その区分の標本だけを出す
+    assert "取りこぼし" not in res.detail("出港:ts")
+
+
+def test_snapshots_without_recorded_match_are_not_missed():
+    """照合を記録していない古い保存分にしか無い船は、取りこぼしではなく対象外。"""
+    old = [_snap(_sample("GHOST", datetime(2026, 8, d, 4, 0))) for d in (1, 1, 3)]
+    res = collector.learn([], old)
+    assert (res.matched, res.unmatched, len(res.stale)) == (0, 0, 2)
+    text = res.report()
+    assert "取りこぼし: 0航海" in text
+    assert "対象外: 2航海" in text and "08/01〜08/03" in text
+    assert "[取りこぼし] ありません" in res.detail()
+
+
+def test_transient_mismatch_of_a_sampled_voyage_is_not_missed():
+    """時刻変更が片方の表にだけ先に出た回は範囲外になるが、あとで標本になれば数えない。
+
+    2026-12-20 の CMA CGM SPIRIT。管制 20:50 → 20:00 の変更で、水路入航予定だけが
+    先に 20:00 になり −50分 と見えた。最終の標本は 20:00 → 20:00 で正しい。
+    """
+    def arr(when):
+        return Vessel(name="CMA CGM SPIRIT", when=when, kind="入港", route="東",
+                      berth="TS2", loa=300)
+
+    late, early = datetime(2026, 12, 20, 20, 50), datetime(2026, 12, 20, 20, 0)
+    snaps = [
+        _snap(_sample("CMA CGM SPIRIT", late, arr(late), is_arrival=True)),
+        _snap(_sample("CMA CGM SPIRIT", early, arr(late), is_arrival=True)),
+        _snap(_sample("CMA CGM SPIRIT", early, arr(early), is_arrival=True)),
+    ]
+    res = collector.learn([], snaps)
+    assert (res.matched, res.unmatched) == (1, 0)
+    assert res.samples[0].minutes == 0
+    assert not any("範囲外" in n for n in res.notes)
+
+
+def test_out_of_range_voyage_that_never_matches_is_missed():
+    when = datetime(2026, 8, 15, 4, 0)
+    ctl = _dep("ODD", when)
+    res = collector.learn([], [_snap(_sample("ODD", when - timedelta(minutes=50), ctl))] * 3)
+    assert (res.matched, res.unmatched) == (0, 1)
+    assert res.missed[0].reason.startswith("範囲外") and res.missed[0].seen == 3
+    assert sum("範囲外のため除外 ODD" in n for n in res.notes) == 1
+
+
+def test_missed_departure_is_kept_when_only_the_arrival_was_sampled():
+    """同じ船の入港が標本になっていても、照合できなかった出港は取りこぼしに残す。"""
+    when = datetime(2026, 8, 15, 4, 0)
+    arr = Vessel(name="SHIP", when=when, kind="入港", route="東", berth="TS2", loa=300)
+    snaps = [
+        _snap(_sample("SHIP", when, arr, is_arrival=True)),
+        _snap(_sample("ONE MODERN", when + timedelta(hours=6, minutes=55),
+                      _dep("ONE MODERN", when + timedelta(hours=6))),
+              _sample("SHIP", when + timedelta(hours=8))),
+    ]
+    res = collector.learn([], snaps)
+    assert (res.matched, res.unmatched) == (2, 1)
+    assert (res.missed[0].name, res.missed[0].is_arrival) == ("SHIP", False)
+
+
+def test_report_marks_rows_not_learned_from_snapshots():
+    """蓄積から求めていない行（あらかじめ入れてある値）は「初期値」と出す。"""
+    when = datetime(2026, 8, 15, 4, 0)
+    res = collector.learn([], [_snap(_sample("ONE MODERN", when + timedelta(minutes=55),
+                                             _dep("ONE MODERN", when)))])
+    rows = {ln.split()[0]: ln for ln in res.report().splitlines() if "分  (n=" in ln}
+    assert "初期値" not in rows["出港:ts:東"]
+    assert "初期値" in rows["出港:*"] and "初期値" in rows["入港:*"]
+    assert "出港:ts:東" in res.learned and "出港:*" not in res.learned
 
 
 def test_one_sample_per_voyage_even_if_entry_time_drifts():

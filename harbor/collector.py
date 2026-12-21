@@ -24,8 +24,13 @@
     +10分、新宝ふ頭が +20分）。面が2つ以上観測されたエリアは面ごとにも区分する
   ・管制時刻は出港前に何度も変更される（09:00 → 09:50 → 10:10 など）。
     同じ船・種別・岸壁で時刻の近い標本は同じ航海なので、最後の時刻だけを採る
-  ・照合できなかった標本は学習から除外し、件数を記録する。
-    同じ予定は5分ごとの保存に何十回も現れるので、件数は重複を除いて数える
+  ・標本にできなかった船は「取りこぼし」として航海単位で数え、船名を一覧に出す。
+    同じ予定は5分ごとの保存に何十回も現れ、水路入航の見込みも動くので、
+    保存の回数や時刻の数ではなく航海の数で数える
+  ・時刻変更の途中だけ食い違って、あとで標本になった航海は取りこぼしに数えない
+    （管制 20:50 → 20:00 の変更が片方の表にだけ先に出て −50分 に見える、など）
+  ・照合を記録していない古い保存分にしか現れない航海は、もう照合のしようがない。
+    取りこぼしとは分けて「対象外」として数える
   ・同時刻に複数船がいる区間は1つの窓に複数船が対応する。窓を船数で割らない
 """
 from __future__ import annotations
@@ -259,12 +264,50 @@ class Sample:
 
 
 @dataclass
+class Missed:
+    """水路入航予定にあるのに標本にできなかった1航海。"""
+
+    name: str
+    entry_when: datetime            # 水路入航（最後に見えた見込み）
+    is_arrival: bool
+    reason: str
+    waterway: str = ""
+    seen: int = 1                   # 現れたスナップショット数
+    # 照合を記録した保存分に現れたか。False は古い保存分（または入航予定を
+    # 取れなかった回）にしか無い航海で、いまからは照合できない
+    recorded: bool = False
+    first_entry_when: Optional[datetime] = None
+
+
+@dataclass
 class LearnResult:
     offsets: dict[str, dict] = field(default_factory=dict)
     matched: int = 0
-    unmatched: int = 0
+    unmatched: int = 0              # 取りこぼした航海の数（len(missed)）
     notes: list[str] = field(default_factory=list)
     samples: list[Sample] = field(default_factory=list)
+    missed: list[Missed] = field(default_factory=list)
+    # 照合を記録していない保存分にしか無く、数えようのない航海
+    stale: list[Missed] = field(default_factory=list)
+    # この蓄積から求めた区分。offsets の残りは初期値のまま
+    learned: set[str] = field(default_factory=set)
+
+    def missed_detail(self) -> str:
+        """取りこぼした航海の一覧。船名の表記ゆれなど、照合の漏れを見つけるため。"""
+        if not self.missed:
+            return "[取りこぼし] ありません。"
+        lines = [
+            f"[取りこぼし] {len(self.missed)}航海"
+            "（水路入航予定にあるのに標本にできなかった船）",
+            "  水路入航(最終)  向き      水路    回数  船名  …理由",
+        ]
+        for m in sorted(self.missed, key=lambda x: x.entry_when):
+            lines.append(
+                f"  {m.entry_when:%m/%d %H:%M}     "
+                f"{'港外から' if m.is_arrival else '岸壁から'}  {m.waterway or '-':<6}"
+                f"{m.seen:>4}  {m.name}  …{m.reason}"
+            )
+        return "\n".join(lines)
 
     def detail(self, bucket: Optional[str] = None) -> str:
         """区分ごとの標本一覧。外れ値や区分の誤りを目で確かめるため。"""
@@ -278,7 +321,9 @@ class LearnResult:
             ):
                 by_bucket[smp.bucket].append(smp)
         if not by_bucket:
-            return f"区分 {bucket} の標本はありません。" if bucket else "標本はありません。"
+            if bucket:
+                return f"区分 {bucket} の標本はありません。"
+            return "標本はありません。\n\n" + self.missed_detail()
         for key in sorted(by_bucket):
             rows = sorted(by_bucket[key], key=lambda x: x.control_when)
             mins = sorted(r.minutes for r in rows)
@@ -298,16 +343,35 @@ class LearnResult:
                        if r.original_control_when else "")
                 )
             lines.append("")
+        if bucket is None:
+            lines.append(self.missed_detail())
         return "\n".join(lines).rstrip()
 
     def report(self) -> str:
-        lines = [
-            f"照合できた標本: {self.matched}   除外: {self.unmatched}",
-            "",
-            "管制時刻 → 水路入航 の所要時間:",
-        ]
+        lines = [f"照合できた標本: {self.matched}航海"]
+        lines.append(
+            f"取りこぼし: {self.unmatched}航海"
+            + ("（learn --detail で船名を一覧）" if self.unmatched else "")
+        )
+        if self.stale:
+            days = sorted(m.entry_when for m in self.stale)
+            span = f"{days[0]:%m/%d}"
+            if days[-1].date() != days[0].date():
+                span += f"〜{days[-1]:%m/%d}"
+            lines.append(
+                f"対象外: {len(self.stale)}航海"
+                f"（照合を記録していない古い保存分にしか無い船。{span}）"
+            )
+        lines += ["", "管制時刻 → 水路入航 の所要時間:"]
+        defaults = False
         for key, val in sorted(self.offsets.items()):
-            lines.append(f"  {key:<18} {val['minutes']:>4}分  (n={val['n']})")
+            line = f"  {key:<18} {val['minutes']:>4}分  (n={val['n']})"
+            if key not in self.learned:
+                line += "  初期値"
+                defaults = True
+            lines.append(line)
+        if defaults:
+            lines.append("  ※「初期値」は蓄積から求めた値ではなく、あらかじめ入れてある値")
         if self.notes:
             lines += ["", "備考:", *(f"  {n}" for n in self.notes[:20])]
         return "\n".join(lines)
@@ -335,26 +399,48 @@ def learn(
     # (船名, 種別, 岸壁) → その船の航海ごとの標本
     voyages: dict[tuple, list[Sample]] = defaultdict(list)
     mismatched: set[tuple] = set()
-    # 同じ予定は5分ごとの保存に何十回も現れる。除外も1件として数える
-    rejected: set[tuple] = set()
+    # (船名, 入港か) → 標本にできなかった航海。同じ予定は5分ごとの保存に何十回も
+    # 現れ、見込みの時刻も動くので、時刻の近いものは1航海にまとめる
+    rejected: dict[tuple, list[Missed]] = defaultdict(list)
+
+    def reject(entry: SuiroSample, reason: str, recorded: bool) -> None:
+        group = rejected[(entry.name.strip().upper(), entry.is_arrival)]
+        m = next(
+            (x for x in group
+             if abs(x.entry_when - entry.when) <= RESCHEDULE_WINDOW), None
+        )
+        if m is None:
+            group.append(Missed(
+                name=entry.name, entry_when=entry.when, is_arrival=entry.is_arrival,
+                reason=reason, waterway=entry.waterway, recorded=recorded,
+                first_entry_when=entry.when,
+            ))
+            return
+        m.entry_when, m.reason = entry.when, reason
+        m.waterway = entry.waterway or m.waterway
+        m.recorded = m.recorded or recorded
+        m.seen += 1
 
     for snap in snaps:
+        # 保存時の照合が1隻も無い回は、照合を記録する前の古い保存分か、
+        # 入航予定を取れなかった回。そこで引けなかった船は取りこぼしとは言えない
+        recorded = any(e.control is not None for e in snap.suiro)
         for entry in snap.suiro:
             key = entry.name.strip().upper()
             # 保存時に照合済みならそれを使う。無ければ今の予定表で引く（古い保存分）
             v = entry.control or _match(by_name, key, entry.when)
             if v is None:
-                rejected.add((key, entry.when))
+                reject(entry, "入航予定に同じ船名が見つからない", recorded)
                 continue
 
             delta = int((entry.when - v.when).total_seconds() // 60)
             if not (MIN_OFFSET_MINUTES <= delta <= MAX_OFFSET_MINUTES):
-                if (key, entry.when) not in rejected:
-                    rejected.add((key, entry.when))
-                    res.notes.append(
-                        f"範囲外のため除外 {entry.name}: 管制 {v.when:%m/%d %H:%M} → "
-                        f"水路入航 {entry.when:%H:%M}（{delta}分）"
-                    )
+                reject(
+                    entry,
+                    f"範囲外: 管制 {v.when:%m/%d %H:%M} → "
+                    f"水路入航 {entry.when:%H:%M}（{delta}分）",
+                    recorded,
+                )
                 continue
 
             # 区分の水路。予測側（signals.transit_offset）は航路コードから決めるので、
@@ -405,7 +491,26 @@ def learn(
     for smp in res.samples:
         smp.bucket = next(b for b in smp.buckets if b in samples)
     res.matched = len(res.samples)
-    res.unmatched = len(rejected)
+
+    # 標本になった航海の途中の食い違いは取りこぼしではない（時刻変更が片方の表に
+    # だけ先に出た、など）。同じ船・同じ向きで時刻の近い標本があれば落とす
+    sampled: dict[tuple, list[Sample]] = defaultdict(list)
+    for smp in res.samples:
+        sampled[(smp.name.strip().upper(), smp.kind == "入港")].append(smp)
+    for key, group in rejected.items():
+        for m in group:
+            if any(
+                abs(smp.entry_when - m.entry_when) <= RESCHEDULE_WINDOW
+                or abs(smp.entry_when - m.first_entry_when) <= RESCHEDULE_WINDOW
+                for smp in sampled.get(key, ())
+            ):
+                continue
+            (res.missed if m.recorded else res.stale).append(m)
+    res.missed.sort(key=lambda m: m.entry_when)
+    res.unmatched = len(res.missed)
+    for m in res.missed:
+        if m.reason.startswith("範囲外"):
+            res.notes.append(f"範囲外のため除外 {m.name}: {m.reason[5:]}")
 
     # 押し出し（同時刻取得が次の5分行へずれる現象）は切替予定表側でしか判らない
     for snap in snaps:
@@ -430,6 +535,7 @@ def learn(
         median = values[len(values) // 2]
         merged[bucket] = {"minutes": int(median), "n": len(values)}
     res.offsets = merged
+    res.learned = set(samples)
     return res
 
 
