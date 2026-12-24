@@ -380,7 +380,7 @@ def test_meta_lists_piers_for_the_berth_field(client):
 @pytest.mark.parametrize("berth,listed,known,pier", [
     ("D78", True, True, "金城ふ頭（金城水域側）"),
     ("c-5", True, True, "新宝ふ頭"),          # 表記の揺れは吸収する
-    ("D55", False, True, ""),                 # 一覧に無いが形から北エリア
+    ("D58", False, True, ""),                 # 一覧に無いが形から北エリア
     ("D1", False, False, ""),                 # 所在を確かめていない
 ])
 def test_berth_info_endpoint(client, berth, listed, known, pier):
@@ -391,8 +391,8 @@ def test_berth_info_endpoint(client, berth, listed, known, pier):
 
 def test_judge_warns_when_berth_is_not_listed(client):
     """一覧にない岸壁で判定したら、推測であることを結果にも出す。"""
-    res = client.post("/api/judge", json={**CONTROLLED, "route": "北東", "berth": "D55"})
+    res = client.post("/api/judge", json={**CONTROLLED, "route": "北東", "berth": "D58"})
     assert res.status_code == 200
-    assert any("D55 は岸壁一覧にありません" in w for w in res.json()["warnings"])
+    assert any("D58 は岸壁一覧にありません" in w for w in res.json()["warnings"])
     listed = client.post("/api/judge", json={**CONTROLLED, "route": "北東", "berth": "D57"})
     assert not any("岸壁一覧" in w for w in listed.json()["warnings"])
