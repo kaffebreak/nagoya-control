@@ -45,7 +45,8 @@
 # 所要時間の区分にも使うので、変えるときは state/transit_offsets.json も見直す）。
 # 出どころ: 2026-08 の入航予定159件と 2026-12-15〜18 の水路入航予定に出た39岸壁、
 # および下の rules の注記に名前がある6岸壁。2026-12-19 に利用者が一覧を確認。
-# 2026-12-24 に利用者の実務知識で5岸壁を追加（D55, D79, D90, D91, F7）。
+# 2026-12-24 に利用者の実務知識で6岸壁を追加（D55, D79, D90, D91, F7, R2）、
+# D92〜D94 を金城ふ頭から飛島ふ頭（R1〜R3 と同じ場所）へ移した。
 piers:
   - name: 飛島ふ頭（TS岸壁）
     area: ts
@@ -102,14 +103,14 @@ piers:
     area: kinjo
     face: 金城水域側
     faces_kinjo: true
-    berths: [D77, D78, D79, D81, D85, D92, D93, D94]
+    berths: [D77, D78, D79, D81, D85]
 
-  # D90, D91 は R1, R3 と同じ並び（利用者の実務知識）
+  # D90〜D94 は R1〜R3 と同じ場所（利用者の実務知識）
   - name: 飛島ふ頭（金城水域側）
     area: kinjo
     face: 飛島金城水域側
     faces_kinjo: true
-    berths: [R1, R3, D90, D91]
+    berths: [R1, R2, R3, D90, D91, D92, D93, D94]
 
   # 空見ふ頭のどちらの面に付くかは裏付けが無いので face は付けない
   - name: 空見ふ頭フェリーバース
@@ -183,17 +184,13 @@ rules:
     faces_kinjo: true
     note: D70〜D85（凡例より。旧W70〜W85）
 
-  - pattern: '^D9[01]$'
+  - pattern: '^D9[0-4]$'
     area: kinjo
     face: 飛島金城水域側
     faces_kinjo: true
-    note: D90, D91 は R1, R3 と同じ並び（利用者の実務知識）。金城水域は凡例より
-
-  - pattern: '^D9[2-4]$'
-    area: kinjo
-    face: 金城水域側
-    faces_kinjo: true
-    note: D92〜D94（凡例より。旧W92〜W94）
+    note: >-
+      D90〜D94（旧W90〜W94）。金城水域は凡例より。場所は R1〜R3 と同じ
+      飛島ふ頭で、金城ふ頭の D70〜D85 とは別（利用者の実務知識）。
 
   - pattern: '^D(5\d|6[0-2])$'
     area: north

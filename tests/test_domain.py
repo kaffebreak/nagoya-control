@@ -721,7 +721,7 @@ def test_pier_list_has_no_duplicates_and_matches_rules_area():
     食い違うなら、一覧か規則のどちらかが間違っている。D3 は規則に個別の行がある。
     """
     codes = [b for p in berths.piers() for b in p.berths]
-    assert len(codes) == len(set(codes)) == 50
+    assert len(codes) == len(set(codes)) == 51
     for p in berths.piers():
         for code in p.berths:
             by_rule = next((r for r in berths._rules() if r.pattern.match(code)), None)
