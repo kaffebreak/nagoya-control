@@ -30,7 +30,7 @@ from typing import Iterable, Optional
 
 from . import berths, signal_rules
 from .models import ARRIVAL, DEPARTURE, MOVE, Vessel, waterways_of
-from .parse import SignalSlot
+from .parse import SignalSlot, name_key
 
 from .config import OFFSETS_FILE
 
@@ -212,13 +212,13 @@ def attach_vessels(
     """
     by_name: dict[str, list[Vessel]] = {}
     for v in schedule:
-        by_name.setdefault(v.name.strip().upper(), []).append(v)
+        by_name.setdefault(name_key(v.name), []).append(v)
 
     notes: list[str] = []
     for s in slots:
         if not s.vessel_name:
             continue
-        key = s.vessel_name.strip().upper()
+        key = name_key(s.vessel_name)
         matches = by_name.get(key, [])
         true_time: Optional[datetime] = None
         if matches:

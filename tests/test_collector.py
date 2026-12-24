@@ -328,3 +328,51 @@ def test_suiro_name_with_fullwidth_space_matches_schedule():
     html = (FIXTURES / "schedule_3.html").read_text(encoding="utf-8")
     names = {v.name for v in parse.parse_schedule(html, reference=REFERENCE).vessels}
     assert {"IRENES SOUTHERN", "A FLENSBURG"} <= names
+
+
+def test_suiro_name_with_non_latin_word_is_read_whole():
+    """英字でない語を含む船名も丸ごと読む。
+
+    2026-12-22 の実データで「III」という船が2航海、照合できずに取りこぼしに残った。
+    英字の並びだけを船名に取っていたので、英字でない語の後ろの III しか残らなかった
+    （元の文は残っていないので、どの文字だったかは推定）。半角カナの船名
+    （ﾌｪﾘｰ きそ）は船名そのものが取れず、黙って捨てられていた。
+    """
+    text = (
+        '"7時10分頃、貨物船第三しんせい丸\u3000Ⅲおよそ5千トンは、港外から東水路に入航し、'
+        '北航路経由、Ｆ７番バースに向かいます。"\n'
+        '"19時0分頃、客船ﾌｪﾘｰ きそおよそ1万5千トンは、金城水域、Ｖ２番バースから'
+        '西水路に入航し、港外に向かいます。"\n'
+        '"20時0分頃、タンカー船WOODSIDE BILANGARAおよそ10万トンは、港外から東水路に入航します。"\n'
+    )
+    entries = parse.parse_suiro(text)
+    assert [e.name for e in entries] == ["第三しんせい丸 III", "フェリー きそ", "WOODSIDE BILANGARA"]
+    assert [e.ship_type for e in entries] == ["貨物船", "客船", "タンカー船"]
+    assert entries[2].is_tanker
+
+
+def test_name_key_absorbs_spacing_and_width():
+    """入航予定は「CANADIAN  HIGHWAY」（空白2つ）、水路入航予定は空白1つで書く。"""
+    assert parse.name_key("CANADIAN  HIGHWAY") == parse.name_key("CANADIAN HIGHWAY")
+    assert parse.name_key("ﾌｪﾘｰ きそ") == parse.name_key("フェリー\u3000きそ")
+    assert parse.name_key("Sunny Ⅲ") == "SUNNY III"
+
+
+def test_match_name_with_double_space_and_halfwidth_kana():
+    """入航予定の船名の空白が2つでも、保存時の照合で管制側の船が引ける。"""
+    when = datetime(2026, 12, 24, 18, 20)
+    schedule = [Vessel(name="CANADIAN  HIGHWAY", when=when, kind="出港",
+                       route="西", berth="D77", loa=200.0),
+                Vessel(name="フェリー きそ", when=when.replace(hour=19, minute=0),
+                       kind="出港", route="西", berth="V2", loa=190.0)]
+    suiro = (
+        '"18時45分頃、自動車運搬船CANADIAN  HIGHWAYおよそ3万7千トンは、金城水域、'
+        '77番バースから西水路に入航し、港外に向かいます。"\n'
+        '"19時0分頃、客船ﾌｪﾘｰ きそおよそ1万5千トンは、金城水域、Ｖ２番バースから'
+        '西水路に入航し、港外に向かいます。"\n'
+    )
+    by_name = collector._index_by_name(schedule)
+    for e in parse.parse_suiro(suiro):
+        entry_when = collector._suiro_datetime(when.replace(hour=11), e.time_text)
+        v = collector._match(by_name, e.name, entry_when)
+        assert v is not None and v.kind == "出港", e.name

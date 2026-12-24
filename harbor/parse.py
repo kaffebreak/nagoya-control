@@ -216,6 +216,12 @@ def parse_control(html: str) -> ControlParse:
 
 # ================================================================ suiro.txt
 
+def name_key(name: str) -> str:
+    """船名の照合キー。表どうしの表記の揺れ（全角・半角、Ⅲ と III、
+    語の間の空白の数: 入航予定の「CANADIAN  HIGHWAY」）を吸収する。"""
+    return " ".join(unicodedata.normalize("NFKC", name or "").split()).upper()
+
+
 @dataclass
 class SuiroEntry:
     """水路入航予定の1文。航路解読の検証オラクルとして使う。"""
@@ -248,20 +254,27 @@ def parse_suiro(text: str) -> list[SuiroEntry]:
         if not m:
             continue
         h, mi, body = m.group(1), m.group(2), m.group(3)
-        # 船名は「およそ」の直前まで続く英数字の並び。元データには語の間が全角空白の
-        # 船（IRENES　SOUTHERN）や1文字の語で始まる船（A FLENSBURG）があり、
-        # 空白を半角に直さないと最後の語だけ（SOUTHERN）を船名に取ってしまう。
-        # 入航予定の側（_cells）も全角空白を半角に直しているので、表記がそろう
-        name_m = re.search(r"([A-Z][\x20-\x7e]*?)\s*およそ",
-                           unicodedata.normalize("NFKC", body))
-        type_m = re.match(r"([^A-Z]+?)(?=[A-Z])", body)
+        # 船名は船種（〜船）の直後から「およそ」の直前まで。元データには語の間が
+        # 全角空白の船（IRENES　SOUTHERN）、1文字の語で始まる船（A FLENSBURG）、
+        # 半角カナの船（ﾌｪﾘｰ きそ。入航予定では全角）、英字でない語を含む船がある。
+        # 英字の並びだけを拾うと、英字でない語の後ろ（「〇〇 III」の III）しか
+        # 残らないので、船種で区切って間を丸ごと取り、NFKC で表記をそろえる
+        norm = unicodedata.normalize("NFKC", body)
+        split_m = re.match(r"(.{1,12}?船)(.+?)\s*およそ", norm)
+        if split_m:
+            ship_type, name = split_m.group(1), split_m.group(2)
+        else:
+            name_m = re.search(r"([A-Z][\x20-\x7e]*?)\s*およそ", norm)
+            type_m = re.match(r"([^A-Z]+?)(?=[A-Z])", norm)
+            ship_type = type_m.group(1).strip("、 ") if type_m else ""
+            name = name_m.group(1) if name_m else ""
         wm = re.search(r"(東水路|西水路|北水路)", body)
         entries.append(
             SuiroEntry(
                 raw=s,
                 time_text=f"{int(h):02d}:{int(mi):02d}",
-                ship_type=(type_m.group(1).strip("、 ") if type_m else ""),
-                name=(" ".join(name_m.group(1).split()) if name_m else ""),
+                ship_type=ship_type,
+                name=" ".join(name.split()),
                 via_kinjo="金城水域" in body,
                 via_north="北航路" in body,
                 via_west_route="西航路" in body,

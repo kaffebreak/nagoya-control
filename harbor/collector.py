@@ -73,14 +73,14 @@ def _suiro_datetime(fetched_at: datetime, time_text: str) -> datetime:
 def _index_by_name(schedule: Iterable[Vessel]) -> dict[str, list[Vessel]]:
     by_name: dict[str, list[Vessel]] = defaultdict(list)
     for v in schedule:
-        by_name[v.name.strip().upper()].append(v)
+        by_name[parse.name_key(v.name)].append(v)
     return by_name
 
 
 def _match(by_name: dict[str, list[Vessel]], name: str,
            when: datetime) -> Optional[Vessel]:
     """船名と時刻から入航予定の1行を引く。同名船の別航海は MATCH_WINDOW で弾く。"""
-    cands = by_name.get(name.strip().upper())
+    cands = by_name.get(parse.name_key(name))
     if not cands:
         return None
     v = min(cands, key=lambda x: abs((x.when - when).total_seconds()))
@@ -404,7 +404,7 @@ def learn(
     rejected: dict[tuple, list[Missed]] = defaultdict(list)
 
     def reject(entry: SuiroSample, reason: str, recorded: bool) -> None:
-        group = rejected[(entry.name.strip().upper(), entry.is_arrival)]
+        group = rejected[(parse.name_key(entry.name), entry.is_arrival)]
         m = next(
             (x for x in group
              if abs(x.entry_when - entry.when) <= RESCHEDULE_WINDOW), None
@@ -426,7 +426,7 @@ def learn(
         # 入航予定を取れなかった回。そこで引けなかった船は取りこぼしとは言えない
         recorded = any(e.control is not None for e in snap.suiro)
         for entry in snap.suiro:
-            key = entry.name.strip().upper()
+            key = parse.name_key(entry.name)
             # 保存時に照合済みならそれを使う。無ければ今の予定表で引く（古い保存分）
             v = entry.control or _match(by_name, key, entry.when)
             if v is None:
@@ -496,7 +496,7 @@ def learn(
     # だけ先に出た、など）。同じ船・同じ向きで時刻の近い標本があれば落とす
     sampled: dict[tuple, list[Sample]] = defaultdict(list)
     for smp in res.samples:
-        sampled[(smp.name.strip().upper(), smp.kind == "入港")].append(smp)
+        sampled[(parse.name_key(smp.name), smp.kind == "入港")].append(smp)
     for key, group in rejected.items():
         for m in group:
             if any(
@@ -517,7 +517,7 @@ def learn(
         for slot in snap.control.slots:
             if not slot.displaced:
                 continue
-            cands = by_name.get(slot.vessel_name.strip().upper())
+            cands = by_name.get(parse.name_key(slot.vessel_name))
             if not cands:
                 continue
             v = min(cands, key=lambda x: abs((x.when - slot.when).total_seconds()))
