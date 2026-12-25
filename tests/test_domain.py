@@ -117,7 +117,8 @@ def test_pdf_worked_example(tbl):
     ("F11", berths.EAST), ("F13", berths.EAST),
     ("F8", berths.NORTH), ("F14", berths.EAST),      # F14 は F11・F13 の並び
     ("D3", berths.NORTH),                             # ガーデンふ頭。弥冨ではない
-    ("D1", berths.UNKNOWN), ("D9", berths.UNKNOWN),   # 所在を確かめていない1桁の D
+    ("D4", berths.UNKNOWN), ("D9", berths.UNKNOWN),   # 所在を確かめていない1桁の D
+    ("D1", berths.NORTH), ("D2", berths.NORTH),       # D3 と同じガーデンふ頭
     ("D7", berths.WEST),
     ("C5", berths.NORTH), ("I6", berths.NORTH), ("D57", berths.NORTH),
     ("D78", berths.KINJO), ("D94", berths.KINJO), ("R3", berths.KINJO),
@@ -233,13 +234,17 @@ def test_non_w_hyphens_are_dropped_too(legacy, canonical):
     ("I6→D6", False),
     ("BW→S5", False),     # 潮見ふ頭 → 空見ふ頭
     ("J5→D83", False),    # 北浜ふ頭 → 金城水域側。東水路を通る
-    # 面の裏付けが無い岸壁は判定しない
-    ("V2→C5", None),      # V2 は空見ふ頭のどちらの面かの裏付けが無い
-    ("V2→V2", True),      # ただし同じ岸壁での付け替えは面によらず水路に出ない
+    # V2 は空見ふ頭の西側で、金城水域の奥に面する
+    ("V2→D77", True),     # 双方が金城水域に面する
+    ("V2→C5", False),
+    ("V2→S5", False),     # 同じ空見ふ頭でも S5 は東側。面が違うので水路に出る
+    ("V2→V2", True),      # 同じ岸壁での付け替えは水路に出ない
     ("F14→F11", True),    # F14 は F11・F13 と同じ並び
     ("F14→C5", False),
     ("D77→D3", False),    # D3 はガーデンふ頭。弥冨（金城水域に面する）と混同しない
-    ("D77→D1", None),     # 所在を確かめていない岸壁は判定しない
+    ("D77→D1", False),    # D1, D2 も D3 と同じガーデンふ頭
+    ("D1→D3", True),
+    ("D77→D4", None),     # 所在を確かめていない岸壁は判定しない
     ("D53", None),        # 移動ではない
 ])
 def test_move_waterway_free(berth, expected):
@@ -382,14 +387,20 @@ def test_v2_reachable_from_both_routes():
         assert route_rules.route_feasible(route, 199.0, "V2") is None
 
 
-def test_v2_face_is_withheld():
-    """空見ふ頭のどちらの面に付くかは裏付けが無いので保留する。
+def test_v2_faces_kinjo_water_on_the_west_side_of_sorami():
+    """V2 は空見ふ頭の西側で、金城水域の奥に面する。同じふ頭の S5 は東側。
+
+    利用者の実務知識（2026-12-24）。それまでは面が分からず、港内移動の判定を
+    保留していた。金城水域に面する岸壁どうしは水路に出ず、S5 や北エリアとは
+    面が違うので水路に出る。
 
     かつて area が west だったため、基準表で「木材」側に入っていた
     （TIMBER_SIDE に west が含まれる）。空見ふ頭は木材ふ頭より西ではない。
     """
-    assert berths.face_of("V2") == ""
-    assert berths.move_waterway_free("V2→C5") is None
+    assert berths.face_of("V2") == "空見金城水域側" and berths.faces_kinjo("V2")
+    assert berths.face_of("S5") == "空見" and not berths.faces_kinjo("S5")
+    assert berths.move_waterway_free("V2→D78") is True
+    assert berths.move_waterway_free("V2→S5") is False
     assert berths.area_of("V2") not in berths.TIMBER_SIDE
 
 
@@ -721,7 +732,7 @@ def test_pier_list_has_no_duplicates_and_matches_rules_area():
     食い違うなら、一覧か規則のどちらかが間違っている。D3 は規則に個別の行がある。
     """
     codes = [b for p in berths.piers() for b in p.berths]
-    assert len(codes) == len(set(codes)) == 51
+    assert len(codes) == len(set(codes)) == 58
     for p in berths.piers():
         for code in p.berths:
             by_rule = next((r for r in berths._rules() if r.pattern.match(code)), None)
@@ -731,14 +742,14 @@ def test_pier_list_has_no_duplicates_and_matches_rules_area():
 
 def test_unlisted_berth_is_guessed_and_says_so():
     """一覧にない岸壁は形から推測するが、黙って使わない。"""
-    assert not berths.is_listed("D58")
-    assert berths.area_of("D58") == berths.NORTH          # 規則 D50〜D62
-    assert "岸壁一覧にありません" in berths.unlisted_note("D58")
-    assert "北エリア" in berths.unlisted_note("D58")
-    assert "エリアも分かりません" in berths.unlisted_note("D1")
+    assert not berths.is_listed("D52")
+    assert berths.area_of("D52") == berths.NORTH          # 規則 D50〜D62
+    assert "岸壁一覧にありません" in berths.unlisted_note("D52")
+    assert "北エリア" in berths.unlisted_note("D52")
+    assert "エリアも分かりません" in berths.unlisted_note("D4")
 
 
 def test_unlisted_notes_split_moves_and_dedupe():
-    notes = berths.unlisted_notes(["D58", "D57→D58", "I6", "D1→C5", "W-58"])
+    notes = berths.unlisted_notes(["D52", "D57→D52", "I6", "D4→C5", "W-52"])
     assert len(notes) == 2
-    assert notes[0].startswith("D1 ") and notes[1].startswith("D58 ")
+    assert notes[0].startswith("D4 ") and notes[1].startswith("D52 ")
