@@ -37,7 +37,11 @@
   --orange-700: #a1420b;
 
   --bg: var(--slate-100);
-  --panel: #ffffff;
+  --white: #ffffff;
+  --panel: var(--white);
+  --on-navy: var(--white);
+  --on-navy-line: rgba(255, 255, 255, .26);
+  --on-navy-hover: rgba(255, 255, 255, .12);
   --ink: var(--slate-900);
   --muted: var(--slate-600);
   --line: var(--slate-200);
@@ -102,7 +106,7 @@ input[type="radio"]:focus-visible {
 
 /* ------------------------------------------------------------ アプリバー */
 /* 3サイト共通の見た目。画面の切り替え（タブ）もここに置く */
-.appbar { background: var(--navy); color: #fff; }
+.appbar { background: var(--navy); color: var(--on-navy); }
 .appbar-in {
   max-width: 1500px;
   min-height: 52px;
@@ -129,7 +133,7 @@ input[type="radio"]:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.appbar h1 { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+.appbar h1 { font-size: 15px; font-weight: 700; }
 .appbar-sub { font-size: 11px; color: var(--brand-300); }
 
 .appbar-link {
@@ -139,18 +143,18 @@ input[type="radio"]:focus-visible {
   flex-shrink: 0;
   margin-left: 8px;
   padding: 6px 10px;
-  border: 1px solid rgba(255, 255, 255, .26);
+  border: 1px solid var(--on-navy-line);
   border-radius: var(--radius-sm);
-  color: #fff;
+  color: var(--on-navy);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
   text-decoration: none;
   transition: background-color .15s;
 }
-.appbar-link:hover { background: rgba(255, 255, 255, .12); }
+.appbar-link:hover { background: var(--on-navy-hover); }
 .appbar-link .ico { font-size: 14px; }
-.appbar :focus-visible { outline-color: #fff; }
+.appbar :focus-visible { outline-color: var(--on-navy); }
 
 /* ------------------------------------------------------------------- タブ */
 .tabs { display: flex; gap: 4px; }
@@ -167,8 +171,8 @@ input[type="radio"]:focus-visible {
   line-height: 1.5;
   transition: background-color .15s, color .15s;
 }
-.tab:hover { background: rgba(255, 255, 255, .1); color: #fff; }
-.tab.active { background: rgba(255, 255, 255, .16); color: #fff; }
+.tab:hover { background: rgba(255, 255, 255, .1); color: var(--on-navy); }
+.tab.active { background: rgba(255, 255, 255, .16); color: var(--on-navy); }
 
 .wrap { max-width: 1500px; margin: 0 auto; padding: 14px 24px 24px; }
 .sub { color: var(--muted); font-size: var(--fs-label); margin: 0 0 14px; }
@@ -216,7 +220,7 @@ input, select, button {
   padding: 7px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--white);
   color: var(--ink);
 }
 /* 枠で囲まれた入力 (.affix) は外枠側が光るので、ここは裸の select と時間指定だけ */
@@ -240,7 +244,7 @@ input[type="checkbox"], input[type="radio"] {
 button {
   background: var(--accent);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-navy);
   font-weight: 600;
   cursor: pointer;
   transition: background-color .15s, border-color .15s, color .15s;
@@ -276,7 +280,7 @@ button:disabled { opacity: .55; cursor: default; }
   padding: 0 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--white);
 }
 .affix:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .affix-fix { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
@@ -363,7 +367,7 @@ button:disabled { opacity: .55; cursor: default; }
   max-width: min(440px, calc(100vw - 48px));   /* .wrap の padding 24px×2 を残す */
   white-space: pre-line;                        /* 改行をそのまま出す */
   background: var(--slate-900);
-  color: #fff;
+  color: var(--on-navy);
   font-size: var(--fs-label);
   line-height: 1.6;
   padding: 11px 13px;
@@ -392,42 +396,42 @@ button:disabled { opacity: .55; cursor: default; }
 /* 区分は可否ではないので、緑や黄ではなく青の濃淡で3段階に分ける */
 .badge {
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 6px;
   padding: 3px 12px;
   font-size: var(--fs-label);
   background: var(--slate-50);
   color: var(--slate-700);
 }
-.badge.controlled { background: var(--brand-600); color: #fff; border-color: transparent; font-weight: 600; }
+.badge.controlled { background: var(--brand-600); color: var(--on-navy); border-color: transparent; font-weight: 600; }
 .badge.subject    { background: var(--brand-100); color: var(--brand-800); border-color: transparent; font-weight: 600; }
 .badge.exempt     { background: var(--slate-50); color: var(--muted); font-weight: 600; }
 /* 表示範囲はスマホ幅で2行に折り返す。丸薬形のままだと角が潰れる */
-.badge.range      { font-variant-numeric: tabular-nums; border-radius: 13px; }
+.badge.range      { font-variant-numeric: tabular-nums; }
 
 .note { font-size: var(--fs-label); color: var(--muted); margin: 6px 0 10px; }
 
 .warn, .basis {
-  border-left: 3px solid var(--amber-500);
+  border: 1px solid var(--amber-500);
   background: var(--est-bg);
   color: var(--est-ink);
   padding: 8px 12px;
-  border-radius: 0 6px 6px 0;
+  border-radius: 6px;
   font-size: var(--fs-label);
   margin-bottom: 10px;
 }
 /* 区分の根拠は注意ではなく説明なので、黄色にしない */
 .basis {
-  border-left-color: var(--line-strong);
+  border-color: var(--line);
   background: var(--slate-50);
   color: var(--slate-700);
 }
 /* 判定や読み込みの失敗。注記と同じ灰色だと見落とす */
 .error {
-  border-left: 3px solid var(--ng-600);
+  border: 1px solid var(--ng-600);
   background: var(--ng-50);
   color: var(--ng);
   padding: 8px 12px;
-  border-radius: 0 6px 6px 0;
+  border-radius: 6px;
   font-size: var(--fs-label);
   margin: 0 0 10px;
 }
@@ -441,13 +445,13 @@ button:disabled { opacity: .55; cursor: default; }
   background: var(--panel);
   color: var(--muted);
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   padding: 4px 16px;
   font-size: var(--fs-label);
   font-weight: 600;
 }
 .chipbtn:hover { background: var(--brand-50); border-color: var(--brand-300); color: var(--brand-800); }
-.chipbtn.active { background: var(--accent); border-color: transparent; color: #fff; }
+.chipbtn.active { background: var(--accent); border-color: transparent; color: var(--on-navy); }
 .chipbtn.day { font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------- 縦タイムライン（メイン） */
@@ -714,7 +718,7 @@ table.iv thead th.iv-group { background: var(--brand-50); color: var(--brand-800
    文字とのコントラスト比が 5:1 を超えるところで止めてある。
    free は白のまま残して「通れる」印象を保つ。10分の色は白に近いが、数値は必ず
    セルに書いてあるので、色は表全体の傾向をつかむための補助 */
-.iv-free { background: #ffffff; color: var(--muted); }
+.iv-free { background: var(--white); color: var(--muted); }
 .iv-m10  { background: #feefde; }
 .iv-m30  { background: #f4d8ba; }
 .iv-m40  { background: #ebc098; }
@@ -754,11 +758,11 @@ table.iv th.xr, table.iv thead th.xc { background: var(--brand-100); color: var(
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  border-left: 3px solid var(--amber-500);
+  border: 1px solid var(--amber-500);
   background: var(--est-bg);
   color: var(--est-ink);
   padding: 8px 12px;
-  border-radius: 0 6px 6px 0;
+  border-radius: 6px;
   font-size: var(--fs-label);
   font-weight: 600;
   margin-bottom: 12px;
@@ -771,7 +775,7 @@ table.iv th.xr, table.iv thead th.xc { background: var(--brand-100); color: var(
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-navy);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -804,4 +808,15 @@ table.iv th.xr, table.iv thead th.xc { background: var(--brand-100); color: var(
   .tip::before { left: 84px; }
 
   #detail th, #detail td { padding: 6px 5px; }
+}
+
+/* 指針どおりの基本: 横はみ出しを切る / 押した手応え(色だけ) / 動きを減らす設定に従う */
+html, body { overflow-x: clip; }
+button:active:not(:disabled) { filter: brightness(.92); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }

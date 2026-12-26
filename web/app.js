@@ -74,9 +74,7 @@ async function init() {
   $("form").addEventListener("input", syncStale);
   $("form").addEventListener("change", syncStale);
 
-  const t = META.table;
   $("meta").textContent =
-    `管制間隔基準表 ${t.rows}行 × ${t.cols}列（${t.cells}セル）を使用。` +
     `管制は10分単位でのみ取得できます。`;
 }
 
